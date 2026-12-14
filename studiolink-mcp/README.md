@@ -7,80 +7,103 @@ Base de implementación del servidor MCP para conectar ChatGPT con editores Robl
 - Servidor MCP TypeScript con SDK oficial v2 y transporte stdio.
 - Once herramientas MCP registradas con esquemas Zod.
 - Herramienta `studiolink_status` para consultar capacidades reales.
-- Cliente HTTP del Bridge con timeout, errores tipados y comprobación de capacidades antes de llamar.
-- Contratos compartidos para editores, capacidades, solicitudes y respuestas.
+- Bridge Agent HTTP local, autenticado con token obligatorio y limitado a loopback.
+- Adaptador Rustudio que se conecta como cliente MCP al servidor integrado de Rustudio.
+- Adaptador Mobile Studio declarado desconectado; no anuncia capacidades inexistentes.
+- El adaptador consulta las herramientas de Rustudio y anuncia solo operaciones cuya herramienta subyacente está disponible.
 
-**Todavía no hay un Bridge Agent ni un adaptador Mobile Studio ejecutables en este commit.** Las herramientas no simulan operaciones: responden con `BRIDGE_UNAVAILABLE` hasta que el agente local exista y un editor anuncie capacidades.
+**No se ha ejecutado todavía una prueba end-to-end contra un Rustudio abierto.** El cliente y el enrutamiento ya están en el repositorio, pero se deben validar compilación, negociación, parámetros y resultados en una instalación real. Mobile Studio requiere una integración adicional dentro de una base fuente modificable.
 
 ## Requisitos
 
 - Node.js 20 o superior.
 - npm.
+- Rustudio con su servidor MCP activado.
 - Un host MCP que pueda iniciar un proceso local mediante stdio.
 
-## Instalar y comprobar tipos
+## Instalar
 
 ```bash
 cd studiolink-mcp
 npm install
 npm run typecheck
 npm run build
-npm start
 ```
 
-El proceso usa stdout exclusivamente para MCP. Los mensajes de diagnóstico van a stderr.
+Genera un token aleatorio de al menos 32 caracteres y configúralo en ambos procesos:
 
-## Configuración
+```bash
+export STUDIOLINK_BRIDGE_TOKEN="REEMPLAZAR_POR_UN_TOKEN_ALEATORIO_LARGO"
+export RUSTUDIO_MCP_URL="http://127.0.0.1:44755/mcp"
+export RUSTUDIO_MCP_TOKEN="TOKEN_CONFIGURADO_EN_RUSTUDIO"
+```
 
-- `STUDIOLINK_BRIDGE_URL`: URL del Bridge local. Predeterminado: `http://127.0.0.1:44756`.
-- `STUDIOLINK_BRIDGE_TOKEN`: token opcional para autenticar al servidor contra el Bridge. En producción debe ser obligatorio y almacenarse fuera del repositorio.
+Inicia primero el Bridge Agent:
 
-## Herramientas registradas
+```bash
+npm run dev:bridge
+```
+
+En otra terminal, configura el mismo `STUDIOLINK_BRIDGE_TOKEN` y arranca el servidor MCP:
+
+```bash
+npm run dev
+```
+
+El proceso MCP usa stdout exclusivamente para el protocolo. Los diagnósticos van a stderr.
+
+## Herramientas
 
 `studiolink_status`, `get_project`, `get_objects`, `create_part`, `create_script`, `edit_script`, `run_project`, `get_errors`, `get_screenshot`, `create_model`, `modify_lighting`, `create_gui`.
 
-Las capacidades se consultan en cada operación. Una herramienta no anunciada por un editor se rechaza antes de enviar la operación.
+Las capacidades se consultan antes de cada operación. Una herramienta no anunciada por un editor se rechaza antes de enviar la operación.
+
+## Configuración
+
+- `STUDIOLINK_BRIDGE_URL`: URL del Bridge. Predeterminado: `http://127.0.0.1:44756`. Solo hosts loopback.
+- `STUDIOLINK_BRIDGE_PORT`: puerto del agente. Predeterminado: `44756`.
+- `STUDIOLINK_BRIDGE_TOKEN`: obligatorio, mínimo 32 caracteres; debe coincidir en ambos procesos.
+- `RUSTUDIO_MCP_URL`: endpoint MCP de Rustudio. Predeterminado: `http://127.0.0.1:44755/mcp`.
+- `RUSTUDIO_MCP_TOKEN`: token Bearer configurado en Rustudio, si está activado.
 
 ## Arquitectura
 
 ```text
 ChatGPT / MCP Host
-        |
         | MCP stdio
         v
 StudioLink MCP (TypeScript)
-        |
         | HTTP loopback + Bearer token
         v
 Studio Bridge Agent
-        |
         +---- Rustudio Adapter (cliente MCP hacia el servidor MCP de Rustudio)
-        |
-        +---- Mobile Studio Adapter (integración propia por desarrollar)
+        +---- Mobile Studio Adapter (por desarrollar)
 ```
 
-El servidor MCP central no pretende sustituir el MCP nativo de Rustudio. El adaptador Rustudio actuará como cliente del servidor MCP existente y normalizará las capacidades. Mobile Studio tendrá un adaptador propio, condicionado a poder modificar su código fuente.
+El servidor central no sustituye el MCP nativo de Rustudio. El adaptador Rustudio actúa como cliente del servidor existente y normaliza capacidades y operaciones. Mobile Studio tendrá un adaptador propio, condicionado a disponer de una base fuente modificable.
 
-## Seguridad
+## Seguridad y límites actuales
 
-- Loopback por defecto; no exponer el Bridge a Internet.
-- Token independiente y aleatorio para cada instalación.
-- Allowlist de herramientas anunciadas por cada editor.
-- Validación de entrada mediante Zod.
-- El adaptador debe exigir confirmación explícita para reemplazos de scripts, cambios destructivos y ejecución.
-- Nunca enviar credenciales Roblox al servidor MCP.
-- Registrar actor, editor, herramienta, resultado y timestamp sin registrar secretos ni contenido sensible de scripts.
+- El Bridge escucha exclusivamente en `127.0.0.1`.
+- Token obligatorio y comparación de credenciales en tiempo constante.
+- El cliente MCP rechaza URLs del Bridge fuera de loopback.
+- Límite de cuerpo HTTP de 256 KiB.
+- Allowlist dinámica de herramientas anunciadas por Rustudio.
+- Validación de entrada mediante Zod en la capa MCP.
+- No se envían credenciales Roblox al servidor MCP.
+- Las confirmaciones de acciones sensibles todavía deben implementarse en el adaptador antes de producción.
+- No exponer el Bridge en Internet ni reenviar el puerto del router.
 
 ## Pendiente antes de producción
 
-1. Implementar Bridge Agent local y autenticación obligatoria.
-2. Implementar adaptador Rustudio mediante el SDK MCP cliente y comprobar negociación de protocolo.
-3. Implementar adaptador Mobile Studio dentro de una base fuente modificable.
-4. Añadir confirmaciones, auditoría persistente, límites de tamaño y rate limiting.
-5. Añadir pruebas de integración con editores reales.
-6. Añadir servidor remoto Streamable HTTP/OAuth solo cuando la topología de sesiones esté definida.
-7. Ejecutar CI, revisión de dependencias y pruebas end-to-end.
+1. Prueba de compilación y negociación MCP con Rustudio real.
+2. Confirmación de operaciones de escritura, scripts, playtest y captura.
+3. Confirmaciones para escritura, ejecución y operaciones destructivas.
+4. Auditoría persistente, rate limiting y límites por operación.
+5. Adaptador Mobile Studio dentro de una base fuente modificable.
+6. Pruebas de integración y end-to-end en CI.
+7. Servidor remoto Streamable HTTP/OAuth cuando la gestión de sesiones esté definida.
 
 ## Decisión de SDK
 
-Se utiliza la línea v2 del SDK TypeScript, separada en `@modelcontextprotocol/server` y `@modelcontextprotocol/client`. La implementación actual es un servidor local stdio inicial; el transporte remoto se incorporará después, sin fingir que Vercel puede alcanzar un editor local por sí solo.
+Se utiliza la línea v2 del SDK TypeScript: `@modelcontextprotocol/server` y `@modelcontextprotocol/client`. El primer servidor MCP es local stdio. El transporte remoto se incorporará después, sin fingir que un servicio en la nube puede alcanzar por sí solo un editor local.
