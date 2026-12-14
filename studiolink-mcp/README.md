@@ -6,13 +6,14 @@ Base de implementación del servidor MCP para conectar ChatGPT con editores Robl
 
 - Servidor MCP TypeScript con SDK oficial v2 y transporte stdio.
 - Once herramientas MCP registradas con esquemas Zod.
-- Herramienta `studiolink_status` para consultar capacidades reales.
+- Herramienta `studiolink_status` para consultar capacidades reales y política de escritura.
 - Bridge Agent HTTP local, autenticado con token obligatorio y limitado a loopback.
 - Adaptador Rustudio que se conecta como cliente MCP al servidor integrado de Rustudio.
 - Adaptador Mobile Studio declarado desconectado; no anuncia capacidades inexistentes.
 - El adaptador consulta las herramientas de Rustudio y anuncia solo operaciones cuya herramienta subyacente está disponible.
+- Las herramientas de lectura están habilitadas por defecto; las modificaciones y el playtest quedan bloqueados salvo habilitación local explícita.
 
-**No se ha ejecutado todavía una prueba end-to-end contra un Rustudio abierto.** El cliente y el enrutamiento ya están en el repositorio, pero se deben validar compilación, negociación, parámetros y resultados en una instalación real. Mobile Studio requiere una integración adicional dentro de una base fuente modificable.
+**No se ha ejecutado todavía una prueba end-to-end contra un Rustudio abierto.** El cliente y el enrutamiento ya están en el repositorio, pero se deben validar negociación, parámetros y resultados en una instalación real. Mobile Studio requiere una integración adicional dentro de una base fuente modificable.
 
 ## Requisitos
 
@@ -28,6 +29,7 @@ cd studiolink-mcp
 npm install
 npm run typecheck
 npm run build
+npm test
 ```
 
 Genera un token aleatorio de al menos 32 caracteres y configúralo en ambos procesos:
@@ -50,7 +52,17 @@ En otra terminal, configura el mismo `STUDIOLINK_BRIDGE_TOKEN` y arranca el serv
 npm run dev
 ```
 
-El proceso MCP usa stdout exclusivamente para el protocolo. Los diagnósticos van a stderr.
+## Política de escritura
+
+Por seguridad, `get_project`, `get_objects`, `get_errors` y `get_screenshot` son operaciones de lectura y están habilitadas por defecto. Crear o modificar objetos/scripts, cambiar Lighting y ejecutar/detener playtest se bloquea por defecto.
+
+Solo después de revisar el proyecto y aceptar ese riesgo, habilita explícitamente en el proceso MCP:
+
+```bash
+export STUDIOLINK_ALLOW_WRITES=true
+```
+
+Esta bandera es una barrera local de configuración, no una confirmación interactiva por operación. No habilites escrituras en proyectos importantes hasta completar pruebas end-to-end y una capa de aprobación por acción.
 
 ## Herramientas
 
@@ -58,11 +70,19 @@ El proceso MCP usa stdout exclusivamente para el protocolo. Los diagnósticos va
 
 Las capacidades se consultan antes de cada operación. Una herramienta no anunciada por un editor se rechaza antes de enviar la operación.
 
+## Validación
+
+- Rutas limitadas a rutas de instancias Roblox con puntos; se rechazan rutas de archivos, segmentos vacíos y traversal.
+- Propiedades de Lighting limitadas a una allowlist explícita y tipos numéricos, booleanos o Color3.
+- Dimensiones de piezas estrictamente positivas.
+- Código fuente limitado a 100 KB por solicitud.
+
 ## Configuración
 
 - `STUDIOLINK_BRIDGE_URL`: URL del Bridge. Predeterminado: `http://127.0.0.1:44756`. Solo hosts loopback.
 - `STUDIOLINK_BRIDGE_PORT`: puerto del agente. Predeterminado: `44756`.
 - `STUDIOLINK_BRIDGE_TOKEN`: obligatorio, mínimo 32 caracteres; debe coincidir en ambos procesos.
+- `STUDIOLINK_ALLOW_WRITES`: solo el valor exacto `true` habilita operaciones de escritura y playtest; predeterminado bloqueado.
 - `RUSTUDIO_MCP_URL`: endpoint MCP de Rustudio. Predeterminado: `http://127.0.0.1:44755/mcp`.
 - `RUSTUDIO_MCP_TOKEN`: token Bearer configurado en Rustudio, si está activado.
 
@@ -91,18 +111,18 @@ El servidor central no sustituye el MCP nativo de Rustudio. El adaptador Rustudi
 - Allowlist dinámica de herramientas anunciadas por Rustudio.
 - Validación de entrada mediante Zod en la capa MCP.
 - No se envían credenciales Roblox al servidor MCP.
-- Las confirmaciones de acciones sensibles todavía deben implementarse en el adaptador antes de producción.
+- La bandera de escritura es una protección básica; falta aprobación interactiva por operación, auditoría persistente y rate limiting.
 - No exponer el Bridge en Internet ni reenviar el puerto del router.
 
 ## Pendiente antes de producción
 
 1. Prueba de compilación y negociación MCP con Rustudio real.
 2. Confirmación de operaciones de escritura, scripts, playtest y captura.
-3. Confirmaciones para escritura, ejecución y operaciones destructivas.
-4. Auditoría persistente, rate limiting y límites por operación.
-5. Adaptador Mobile Studio dentro de una base fuente modificable.
-6. Pruebas de integración y end-to-end en CI.
-7. Servidor remoto Streamable HTTP/OAuth cuando la gestión de sesiones esté definida.
+3. Aprobaciones por acción, auditoría persistente y rate limiting.
+4. Adaptador Mobile Studio dentro de una base fuente modificable.
+5. Pruebas de integración y end-to-end en CI.
+6. Servidor remoto Streamable HTTP/OAuth cuando la gestión de sesiones esté definida.
+7. Resolver y verificar los avisos de seguridad de dependencias antes de producción.
 
 ## Decisión de SDK
 
