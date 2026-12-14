@@ -1,0 +1,114 @@
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { EditorCapabilities, ToolName } from "./contracts.js";
+
+const TOOL_MAP: Record<ToolName, string[]> = {
+  get_project: ["session_info"],
+  get_objects: ["get_tree"],
+  create_part: ["create_instance"],
+  create_script: ["create_instance", "set_source"],
+  edit_script: ["set_source"],
+  run_project: ["play", "stop"],
+  get_errors: ["read_output"],
+  get_screenshot: ["screenshot"],
+  create_model: ["create_instance"],
+  modify_lighting: ["set_properties"],
+  create_gui: ["create_instance"]
+};
+
+export class RustudioAdapter {
+  private client?: Client;
+  private connected = false;
+  private connecting?: Promise<void>;
+
+  async connect(): Promise<void> {
+    if (this.connected) return;
+    if (this.connecting) return this.connecting;
+    this.connecting = (async () => {
+      const url = process.env.RUSTUDIO_MCP_URL ?? "http://127.0.0.1:44755/mcp";
+      const headers: Record<string, string> = {};
+      const token = process.env.RUSTUDIO_MCP_TOKEN;
+      if (token) headers.authorization = `Bearer ${token}`;
+      const client = new Client({ name: "studiolink-rustudio-adapter", version: "0.1.0" });
+      const transport = new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers } });
+      await client.connect(transport);
+      this.client = client;
+      this.connected = true;
+    })();
+    try { await this.connecting; } finally { this.connecting = undefined; }
+  }
+
+  async capabilities(): Promise<EditorCapabilities> {
+    if (!this.connected) {
+      try { await this.connect(); } catch { /* disconnected is reported honestly */ }
+    }
+    if (!this.connected || !this.client) return { editor: "rustudio", version: "unknown", connected: false, tools: [] };
+    try {
+      const { tools } = await this.client.listTools();
+      const names = new Set(tools.map(item => item.name));
+      const supported = (Object.entries(TOOL_MAP) as [ToolName, string[]][])
+        .filter(([, required]) => required.every(name => names.has(name)))
+        .map(([name]) => name);
+      return { editor: "rustudio", version: "detected", connected: true, platform: "unknown", tools: supported };
+    } catch {
+      this.connected = false;
+      return { editor: "rustudio", version: "unknown", connected: false, tools: [] };
+    }
+  }
+
+  async call(tool: ToolName, args: Record<string, unknown>): Promise<unknown> {
+    if (!this.connected || !this.client) await this.connect();
+    if (!this.client) throw new Error("Rustudio MCP connection is not ready.");
+    const mapped = this.mapArguments(tool, args);
+    const calls = mapped.calls ?? [{ name: TOOL_MAP[tool][0]!, arguments: mapped.arguments }];
+    const results: unknown[] = [];
+    for (const call of calls) {
+      const result = await this.client.callTool({ name: call.name, arguments: call.arguments });
+      if (result.isError) throw new Error(result.content.map(item => "text" in item ? item.text : "").join("\n") || `Rustudio tool ${call.name} failed`);
+      results.push(result.content);
+    }
+    return results.length === 1 ? results[0] : results;
+  }
+
+  private mapArguments(tool: ToolName, args: Record<string, unknown>): { arguments: Record<string, unknown>; calls?: { name: string; arguments: Record<string, unknown> }[] } {
+    switch (tool) {
+      case "get_project": return { arguments: {} };
+      case "get_objects": return { arguments: { path: args.path ?? "game", depth: args.depth ?? 4 } };
+      case "create_part": {
+        const properties: Record<string, unknown> = { Position: args.position, Size: args.size, Anchored: args.anchored };
+        if (args.color) properties.Color = args.color;
+        if (args.shape) properties.Shape = args.shape;
+        return { arguments: { parent: "Workspace", class: "Part", name: args.name ?? "Part", properties } };
+      }
+      case "create_script": {
+        const path = String(args.path);
+        const parent = this.parentOf(path);
+        const name = this.nameOf(path);
+        return { arguments: {}, calls: [
+          { name: "create_instance", arguments: { parent, class: args.className, name } },
+          { name: "set_source", arguments: { path, source: args.source } }
+        ] };
+      }
+      case "edit_script": return { arguments: { path: args.path, source: args.source } };
+      case "run_project": return args.mode === "stop"
+        ? { arguments: {}, calls: [{ name: "stop", arguments: {} }] }
+        : { arguments: { mode: args.mode } };
+      case "get_errors": return { arguments: { levels: ["error"], limit: args.limit ?? 50 } };
+      case "get_screenshot": return { arguments: {} };
+      case "create_model": return { arguments: { parent: args.parentPath ?? "Workspace", class: "Model", name: args.name } };
+      case "modify_lighting": return { arguments: { path: "Lighting", properties: args.properties } };
+      case "create_gui": return { arguments: { parent: args.parentPath ?? "StarterGui", class: args.className, name: args.name } };
+    }
+  }
+
+  private parentOf(path: string): string {
+    const index = path.lastIndexOf(".");
+    return index < 0 ? "ServerScriptService" : path.slice(0, index);
+  }
+  private nameOf(path: string): string { return path.slice(path.lastIndexOf(".") + 1); }
+
+  async close(): Promise<void> {
+    this.connected = false;
+    await this.client?.close();
+    this.client = undefined;
+  }
+}
