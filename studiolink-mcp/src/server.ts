@@ -7,7 +7,7 @@ import { callEditorTool, getCapabilities, BridgeError } from "./bridge.js";
 const server = new McpServer({
   name: "studiolink-mcp",
   version: "0.1.0",
-  instructions: "StudioLink MCP conecta herramientas autorizadas con editores Roblox. Consulta capacidades antes de operar. Nunca asumas que un editor soporta una herramienta que no anuncia."
+  description: "StudioLink MCP conecta herramientas autorizadas con editores Roblox. Consulta capacidades antes de operar; no asumas compatibilidad no anunciada."
 });
 
 function textResult(value: unknown) {
@@ -16,17 +16,11 @@ function textResult(value: unknown) {
 
 server.registerTool(
   "studiolink_status",
-  {
-    description: "Devuelve el estado y las capacidades anunciadas por Rustudio y Mobile Studio.",
-    inputSchema: { editor: z.enum(["rustudio", "mobile-studio"]).optional() }
-  },
+  { description: "Devuelve el estado y las capacidades anunciadas por Rustudio y Mobile Studio.", inputSchema: { editor: z.enum(["rustudio", "mobile-studio"]).optional() } },
   async ({ editor }) => {
     try {
       if (editor) return textResult(await getCapabilities(editor));
-      const results = await Promise.all([
-        getCapabilities("rustudio"), getCapabilities("mobile-studio")
-      ]);
-      return textResult({ editors: results });
+      return textResult({ editors: await Promise.all([getCapabilities("rustudio"), getCapabilities("mobile-studio")]) });
     } catch (error) {
       return { ...textResult({ error: error instanceof Error ? error.message : "Error desconocido" }), isError: true };
     }
@@ -49,22 +43,17 @@ const descriptions: Record<ToolName, string> = {
 
 for (const tool of ToolNameSchema.options) {
   const schema = ToolSchemas[tool];
-  server.registerTool(
-    tool,
-    { description: descriptions[tool], inputSchema: schema },
-    async (args) => {
-      try {
-        const parsed = schema.parse(args);
-        const editor = parsed.editor;
-        const data = await callEditorTool(editor, tool, parsed as Record<string, unknown>);
-        return textResult({ ok: true, editor, tool, data });
-      } catch (error) {
-        const message = error instanceof BridgeError ? error.message : error instanceof Error ? error.message : "Error inesperado";
-        const code = error instanceof BridgeError ? error.code : "VALIDATION_OR_INTERNAL_ERROR";
-        return { ...textResult({ ok: false, tool, code, error: message }), isError: true };
-      }
+  server.registerTool(tool, { description: descriptions[tool], inputSchema: schema }, async (args: unknown) => {
+    try {
+      const parsed = schema.parse(args);
+      const data = await callEditorTool(parsed.editor, tool, parsed as Record<string, unknown>);
+      return textResult({ ok: true, editor: parsed.editor, tool, data });
+    } catch (error) {
+      const message = error instanceof BridgeError ? error.message : error instanceof Error ? error.message : "Error inesperado";
+      const code = error instanceof BridgeError ? error.code : "VALIDATION_OR_INTERNAL_ERROR";
+      return { ...textResult({ ok: false, tool, code, error: message }), isError: true };
     }
-  );
+  });
 }
 
 void serveStdio(() => server);
