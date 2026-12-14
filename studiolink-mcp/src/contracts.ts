@@ -16,16 +16,34 @@ export const Color3Schema = z.tuple([
   z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1)
 ]);
 
+// Paths are Roblox instance paths, not filesystem paths or arbitrary expressions.
+export const InstancePathSchema = z.string().min(1).max(512)
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/, "Use a dotted Roblox instance path (e.g. Workspace.Model.Part).");
+
+const LightingPropertiesSchema = z.record(
+  z.string(),
+  z.union([z.number().finite(), z.boolean(), Color3Schema])
+).refine(properties => {
+  const allowed = new Set([
+    "Ambient", "Brightness", "ClockTime", "ColorShift_Bottom", "ColorShift_Top",
+    "EnvironmentDiffuseScale", "EnvironmentSpecularScale", "ExposureCompensation",
+    "FogColor", "FogEnd", "FogStart", "GeographicLatitude", "GlobalShadows",
+    "OutdoorAmbient", "ShadowSoftness"
+  ]);
+  const keys = Object.keys(properties);
+  return keys.length > 0 && keys.length <= 20 && keys.every(key => allowed.has(key));
+}, "Contains an unsupported Lighting property.");
+
 export const ToolSchemas = {
   get_project: z.object({ editor: EditorIdSchema }),
   get_objects: z.object({
     editor: EditorIdSchema,
-    path: z.string().max(512).optional(),
+    path: InstancePathSchema.optional(),
     depth: z.number().int().min(1).max(12).default(4)
   }),
   create_part: z.object({
     editor: EditorIdSchema,
-    name: z.string().min(1).max(100).default("Part"),
+    name: z.string().min(1).max(100),
     shape: z.enum(["Block", "Ball", "Cylinder"]).default("Block"),
     position: Vector3Schema.default([0, 5, 0]),
     size: Size3Schema.default([4, 1, 2]),
@@ -34,13 +52,13 @@ export const ToolSchemas = {
   }),
   create_script: z.object({
     editor: EditorIdSchema,
-    path: z.string().min(1).max(512),
+    path: InstancePathSchema,
     className: z.enum(["Script", "LocalScript", "ModuleScript"]),
     source: z.string().max(100_000)
   }),
   edit_script: z.object({
     editor: EditorIdSchema,
-    path: z.string().min(1).max(512),
+    path: InstancePathSchema,
     source: z.string().max(100_000)
   }),
   run_project: z.object({
@@ -58,18 +76,17 @@ export const ToolSchemas = {
   create_model: z.object({
     editor: EditorIdSchema,
     name: z.string().min(1).max(100),
-    parentPath: z.string().max(512).optional()
+    parentPath: InstancePathSchema.optional()
   }),
   modify_lighting: z.object({
     editor: EditorIdSchema,
-    properties: z.record(z.string(), z.union([z.number(), z.boolean(), z.string(), Color3Schema]))
-      .refine(v => Object.keys(v).length > 0 && Object.keys(v).length <= 20)
+    properties: LightingPropertiesSchema
   }),
   create_gui: z.object({
     editor: EditorIdSchema,
     name: z.string().min(1).max(100),
     className: z.enum(["ScreenGui", "Frame", "TextLabel", "TextButton", "ImageLabel", "ImageButton"]),
-    parentPath: z.string().max(512).default("StarterGui")
+    parentPath: InstancePathSchema.default("StarterGui")
   })
 } as const;
 
@@ -100,4 +117,5 @@ export interface BridgeResponse {
   completedAt: string;
 }
 
-export const DestructiveTools = new Set<ToolName>(["create_part", "create_script", "edit_script", "create_model", "modify_lighting", "create_gui"]);
+export const ReadOnlyTools = new Set<ToolName>(["get_project", "get_objects", "get_errors", "get_screenshot"]);
+export const DestructiveTools = new Set<ToolName>(["create_part", "create_script", "edit_script", "run_project", "create_model", "modify_lighting", "create_gui"]);
