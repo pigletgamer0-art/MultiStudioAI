@@ -2,23 +2,16 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import type { EditorCapabilities, ToolName } from "./contracts.js";
 
 const TOOL_MAP: Record<ToolName, string[]> = {
-  get_project: ["session_info"],
-  get_objects: ["get_tree"],
-  create_part: ["create_instance"],
-  create_script: ["create_instance", "set_source"],
-  edit_script: ["set_source"],
-  run_project: ["play", "stop"],
-  get_errors: ["read_output"],
-  get_screenshot: ["screenshot"],
-  create_model: ["create_instance"],
-  modify_lighting: ["set_properties"],
-  create_gui: ["create_instance"]
+  get_project: ["session_info"], get_objects: ["get_tree"], create_part: ["create_instance"],
+  create_script: ["create_instance", "set_source"], edit_script: ["set_source"],
+  run_project: ["play", "stop"], get_errors: ["read_output"], get_screenshot: ["screenshot"],
+  create_model: ["create_instance"], modify_lighting: ["set_properties"], create_gui: ["create_instance"]
 };
 
 export class RustudioAdapter {
-  private client?: Client;
+  private client: Client | undefined;
   private connected = false;
-  private connecting?: Promise<void>;
+  private connecting: Promise<void> | undefined;
 
   async connect(): Promise<void> {
     if (this.connected) return;
@@ -39,15 +32,14 @@ export class RustudioAdapter {
 
   async capabilities(): Promise<EditorCapabilities> {
     if (!this.connected) {
-      try { await this.connect(); } catch { /* disconnected is reported honestly */ }
+      try { await this.connect(); } catch { /* report disconnected honestly */ }
     }
     if (!this.connected || !this.client) return { editor: "rustudio", version: "unknown", connected: false, tools: [] };
     try {
       const { tools } = await this.client.listTools();
       const names = new Set(tools.map(item => item.name));
       const supported = (Object.entries(TOOL_MAP) as [ToolName, string[]][])
-        .filter(([, required]) => required.every(name => names.has(name)))
-        .map(([name]) => name);
+        .filter(([, required]) => required.every(name => names.has(name))).map(([name]) => name);
       return { editor: "rustudio", version: "detected", connected: true, platform: "unknown", tools: supported };
     } catch {
       this.connected = false;
@@ -81,10 +73,8 @@ export class RustudioAdapter {
       }
       case "create_script": {
         const path = String(args.path);
-        const parent = this.parentOf(path);
-        const name = this.nameOf(path);
         return { arguments: {}, calls: [
-          { name: "create_instance", arguments: { parent, class: args.className, name } },
+          { name: "create_instance", arguments: { parent: this.parentOf(path), class: args.className, name: this.nameOf(path) } },
           { name: "set_source", arguments: { path, source: args.source } }
         ] };
       }
@@ -100,12 +90,8 @@ export class RustudioAdapter {
     }
   }
 
-  private parentOf(path: string): string {
-    const index = path.lastIndexOf(".");
-    return index < 0 ? "ServerScriptService" : path.slice(0, index);
-  }
+  private parentOf(path: string): string { const index = path.lastIndexOf("."); return index < 0 ? "ServerScriptService" : path.slice(0, index); }
   private nameOf(path: string): string { return path.slice(path.lastIndexOf(".") + 1); }
-
   async close(): Promise<void> {
     this.connected = false;
     await this.client?.close();
