@@ -11,6 +11,7 @@ export const ToolNameSchema = z.enum([
 export type ToolName = z.infer<typeof ToolNameSchema>;
 
 export const Vector3Schema = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+export const Size3Schema = z.tuple([z.number().positive().finite(), z.number().positive().finite(), z.number().positive().finite()]);
 export const Color3Schema = z.tuple([
   z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1)
 ]);
@@ -27,7 +28,7 @@ export const ToolSchemas = {
     name: z.string().min(1).max(100).default("Part"),
     shape: z.enum(["Block", "Ball", "Cylinder"]).default("Block"),
     position: Vector3Schema.default([0, 5, 0]),
-    size: Vector3Schema.default([4, 1, 2]),
+    size: Size3Schema.default([4, 1, 2]),
     color: Color3Schema.optional(),
     anchored: z.boolean().default(true)
   }),
