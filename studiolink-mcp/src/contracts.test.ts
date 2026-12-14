@@ -14,18 +14,14 @@ describe("StudioLink tool contracts", () => {
     expect(parsed.position).toEqual([0, 5, 0]);
   });
 
-  it("rejects invalid part dimensions", () => {
-    expect(() => ToolSchemas.create_part.parse({
-      editor: "rustudio", size: [4, -1, 2]
-    })).toThrow();
+  it("rejects zero or negative part dimensions", () => {
+    expect(() => ToolSchemas.create_part.parse({ editor: "rustudio", size: [4, -1, 2] })).toThrow();
+    expect(() => ToolSchemas.create_part.parse({ editor: "rustudio", size: [4, 0, 2] })).toThrow();
   });
 
   it("rejects script source larger than the configured limit", () => {
     expect(() => ToolSchemas.create_script.parse({
-      editor: "rustudio",
-      path: "ServerScriptService.Main",
-      className: "Script",
-      source: "x".repeat(100_001)
+      editor: "rustudio", path: "ServerScriptService.Main", className: "Script", source: "x".repeat(100_001)
     })).toThrow();
   });
 
@@ -35,8 +31,6 @@ describe("StudioLink tool contracts", () => {
 
   it("limits Lighting edits to a non-empty bounded property map", () => {
     expect(() => ToolSchemas.modify_lighting.parse({ editor: "rustudio", properties: {} })).toThrow();
-    expect(ToolSchemas.modify_lighting.parse({
-      editor: "rustudio", properties: { Brightness: 2 }
-    }).properties).toEqual({ Brightness: 2 });
+    expect(ToolSchemas.modify_lighting.parse({ editor: "rustudio", properties: { Brightness: 2 } }).properties).toEqual({ Brightness: 2 });
   });
 });
