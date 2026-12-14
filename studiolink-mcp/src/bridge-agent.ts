@@ -5,10 +5,11 @@ import type { EditorCapabilities, EditorId, ToolName } from "./contracts.js";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.STUDIOLINK_BRIDGE_PORT ?? 44756);
-const TOKEN = process.env.STUDIOLINK_BRIDGE_TOKEN;
-if (!TOKEN || TOKEN.length < 32) {
+const configuredToken = process.env.STUDIOLINK_BRIDGE_TOKEN;
+if (!configuredToken || configuredToken.length < 32) {
   throw new Error("STUDIOLINK_BRIDGE_TOKEN es obligatorio y debe tener al menos 32 caracteres.");
 }
+const TOKEN: string = configuredToken;
 
 const rustudio = new RustudioAdapter();
 const mobileCapabilities: EditorCapabilities = {
