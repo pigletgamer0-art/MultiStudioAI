@@ -9,7 +9,7 @@ Base de implementación del servidor MCP para conectar ChatGPT con editores Robl
 - Bridge Agent HTTP local, autenticado con token obligatorio y limitado a loopback.
 - Adaptador Rustudio cliente MCP; Mobile Studio se declara desconectado hasta implementar su integración.
 - Las operaciones de escritura y playtest quedan bloqueadas por defecto en el servidor MCP.
-- El Bridge valida de nuevo los argumentos, limita la frecuencia y registra metadatos de auditoría sin guardar código fuente ni argumentos completos.
+- El Bridge valida de nuevo los argumentos, limita la frecuencia y registra metadatos de auditoría sin guardar código fuente ni argumentos completos.\n- Cada operación de escritura/playtest requiere una aprobación individual en la terminal local: se debe escribir exactamente `YES`; si no hay TTY, se deniega.
 
 **No se ha ejecutado todavía una prueba end-to-end contra un Rustudio abierto.** No se debe considerar listo para producción.
 
@@ -48,7 +48,7 @@ Escrituras/playtest: bloqueadas por defecto. Para habilitarlas de forma conscien
 export STUDIOLINK_ALLOW_WRITES=true
 ```
 
-Esto es una barrera local de configuración, no una confirmación interactiva por operación. No habilites escrituras en proyectos importantes antes de completar pruebas reales y una capa de aprobación individual.
+Además, el Bridge solicita confirmación local para cada operación de escritura y deniega la acción si no hay una terminal interactiva. La confirmación es una barrera adicional, no sustituye copias de seguridad ni pruebas en proyectos desechables.
 
 ## Seguridad del Bridge
 
@@ -56,7 +56,7 @@ Esto es una barrera local de configuración, no una confirmación interactiva po
 - Valida editor, herramienta y argumentos otra vez en el propio Bridge.
 - Límite de cuerpo HTTP de 256 KiB y limitación de frecuencia (60 solicitudes/minuto por defecto).
 - Registro JSONL en `.studiolink-audit.jsonl` con hora, ID, editor, herramienta, resultado, código de error y duración. No almacena el código fuente ni argumentos completos.
-- El archivo de auditoría se crea con permisos restrictivos cuando el sistema operativo los respeta.
+- El archivo de auditoría se crea con permisos restrictivos cuando el sistema operativo los respeta.\n- Cada escritura/playtest requiere confirmación local exacta `YES`; las ejecuciones no interactivas se deniegan.
 - No exponer el Bridge a Internet ni reenviar su puerto.
 
 ## Variables
@@ -74,7 +74,7 @@ Esto es una barrera local de configuración, no una confirmación interactiva po
 
 1. CI y auditoría de dependencias.
 2. Pruebas end-to-end con Rustudio real y confirmación de esquemas de herramientas.
-3. Aprobaciones individuales por acción.
+3. Revisar la experiencia de aprobación local y añadir una interfaz de aprobación gestionada si el host de despliegue no dispone de TTY.
 4. Adaptador Mobile Studio integrado en una base fuente modificable.
 5. Transporte remoto seguro Streamable HTTP/OAuth, si se necesita acceso cloud.
 6. Pruebas de concurrencia, rotación de logs y manejo de capturas binarias.
