@@ -98,6 +98,8 @@ export interface EditorCapabilities {
   connected: boolean;
   tools: ToolName[];
   platform?: "desktop" | "android" | "web" | "unknown";
+  toolGroups?: string[];
+  groupsKnown?: boolean;
 }
 
 export interface BridgeRequest {
