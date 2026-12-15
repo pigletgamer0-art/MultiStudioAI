@@ -91,7 +91,8 @@ const server = createServer(async (req, res) => {
         await audit({ requestId, editor, tool, outcome: "denied", code: "USER_DENIED", durationMs: Date.now() - startedAt });
         return send(res, 403, { id: requestId, ok: false, error: { code: "USER_DENIED", message: "La operación no fue aprobada en la terminal local.", retryable: false }, completedAt: new Date().toISOString() });
       }
-      if (res.destroyed) return;\n      const data = await rustudio.call(tool, validated as Record<string, unknown>);
+      if (res.destroyed) return;
+      const data = await rustudio.call(tool, validated as Record<string, unknown>);
       await audit({ requestId, editor, tool, outcome: "success", durationMs: Date.now() - startedAt });
       return send(res, 200, { id: requestId, ok: true, data, completedAt: new Date().toISOString() });
     } catch (error) {
