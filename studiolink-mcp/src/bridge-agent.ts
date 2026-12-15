@@ -3,7 +3,8 @@ import { timingSafeEqual } from "node:crypto";
 import { appendFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { RustudioAdapter } from "./rustudio-adapter.js";
-import { EditorIdSchema, ToolNameSchema, ToolSchemas, type EditorCapabilities, type EditorId, type ToolName } from "./contracts.js";
+import { confirmOperation } from "./approval.js";
+import { EditorIdSchema, ToolNameSchema, ToolSchemas, ReadOnlyTools, type EditorCapabilities, type EditorId, type ToolName } from "./contracts.js";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.STUDIOLINK_BRIDGE_PORT ?? 44756);
@@ -85,6 +86,10 @@ const server = createServer(async (req, res) => {
       if (editor !== "rustudio") {
         await audit({ requestId, editor, tool, outcome: "rejected", code: "EDITOR_DISCONNECTED", durationMs: Date.now() - startedAt });
         return send(res, 409, { id: requestId, ok: false, error: { code: "EDITOR_DISCONNECTED", message: "Mobile Studio Adapter is not implemented or connected.", retryable: false }, completedAt: new Date().toISOString() });
+      }
+      if (!ReadOnlyTools.has(tool) && !(await confirmOperation(tool, validated as Record<string, unknown>))) {
+        await audit({ requestId, editor, tool, outcome: "denied", code: "USER_DENIED", durationMs: Date.now() - startedAt });
+        return send(res, 403, { id: requestId, ok: false, error: { code: "USER_DENIED", message: "La operación no fue aprobada en la terminal local.", retryable: false }, completedAt: new Date().toISOString() });
       }
       const data = await rustudio.call(tool, validated as Record<string, unknown>);
       await audit({ requestId, editor, tool, outcome: "success", durationMs: Date.now() - startedAt });
