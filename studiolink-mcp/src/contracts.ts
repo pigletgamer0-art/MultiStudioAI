@@ -69,10 +69,7 @@ export const ToolSchemas = {
     editor: EditorIdSchema,
     limit: z.number().int().min(1).max(200).default(50)
   }),
-  get_screenshot: z.object({
-    editor: EditorIdSchema,
-    format: z.enum(["png", "jpeg"]).default("png")
-  }),
+  get_screenshot: z.object({ editor: EditorIdSchema }),
   create_model: z.object({
     editor: EditorIdSchema,
     name: z.string().min(1).max(100),
