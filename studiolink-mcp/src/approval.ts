@@ -18,7 +18,7 @@ function safeSummary(tool: ToolName, args: Record<string, unknown>): string {
 export async function confirmOperation(
   tool: ToolName,
   args: Record<string, unknown>,
-  input: Readable = process.stdin,
+  input: Readable & { isTTY?: boolean } = process.stdin,
   output: Writable = process.stderr
 ): Promise<boolean> {
   if (!input.isTTY) {
