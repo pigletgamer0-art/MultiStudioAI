@@ -1,7 +1,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
+import { appendFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { RustudioAdapter } from "./rustudio-adapter.js";
-import type { EditorCapabilities, EditorId, ToolName } from "./contracts.js";
+import { EditorIdSchema, ToolNameSchema, ToolSchemas, type EditorCapabilities, type EditorId, type ToolName } from "./contracts.js";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.STUDIOLINK_BRIDGE_PORT ?? 44756);
@@ -9,12 +11,17 @@ const configuredToken = process.env.STUDIOLINK_BRIDGE_TOKEN;
 if (!configuredToken || configuredToken.length < 32) {
   throw new Error("STUDIOLINK_BRIDGE_TOKEN es obligatorio y debe tener al menos 32 caracteres.");
 }
+if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535) throw new Error("STUDIOLINK_BRIDGE_PORT debe estar entre 1024 y 65535.");
 const TOKEN: string = configuredToken;
+const AUDIT_PATH = resolve(process.env.STUDIOLINK_AUDIT_PATH ?? ".studiolink-audit.jsonl");
+const RATE_LIMIT = Number(process.env.STUDIOLINK_RATE_LIMIT_PER_MINUTE ?? 60);
+if (!Number.isInteger(RATE_LIMIT) || RATE_LIMIT < 1 || RATE_LIMIT > 600) throw new Error("STUDIOLINK_RATE_LIMIT_PER_MINUTE debe estar entre 1 y 600.");
 
 const rustudio = new RustudioAdapter();
 const mobileCapabilities: EditorCapabilities = {
   editor: "mobile-studio", version: "not-integrated", connected: false, platform: "android", tools: []
 };
+const requestsByClient = new Map<string, number[]>();
 
 function authorized(req: IncomingMessage): boolean {
   const header = req.headers.authorization ?? "";
@@ -27,6 +34,19 @@ function send(res: ServerResponse, status: number, value: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(body), "cache-control": "no-store", "x-content-type-options": "nosniff" });
   res.end(body);
 }
+async function audit(event: Record<string, unknown>): Promise<void> {
+  const record = { timestamp: new Date().toISOString(), ...event };
+  try { await appendFile(AUDIT_PATH, JSON.stringify(record) + "\n", { mode: 0o600 }); }
+  catch (error) { console.error("[StudioLink Audit] No se pudo escribir el registro:", error instanceof Error ? error.message : "unknown error"); }
+}
+function rateAllowed(client: string): boolean {
+  const now = Date.now();
+  const recent = (requestsByClient.get(client) ?? []).filter(timestamp => now - timestamp < 60_000);
+  if (recent.length >= RATE_LIMIT) { requestsByClient.set(client, recent); return false; }
+  recent.push(now);
+  requestsByClient.set(client, recent);
+  return true;
+}
 async function readBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -36,26 +56,46 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
     if (size > 256 * 1024) throw new Error("Request body exceeds 256 KiB.");
     chunks.push(buffer);
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+  catch { throw new Error("Request body must be valid JSON."); }
 }
 const server = createServer(async (req, res) => {
   if (req.method !== "GET" && req.method !== "POST") return send(res, 405, { error: "Method not allowed" });
   if (!authorized(req)) return send(res, 401, { code: "UNAUTHORIZED", error: "Missing or invalid Bridge token" });
+  const clientKey = "loopback-client";
+  if (!rateAllowed(clientKey)) return send(res, 429, { code: "RATE_LIMITED", error: "Too many requests; retry after one minute." });
   const url = new URL(req.url ?? "/", `http://${HOST}:${PORT}`);
   if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, service: "studiolink-bridge", version: "0.1.0" });
   if (req.method === "GET" && url.pathname === "/v1/capabilities") {
     return send(res, 200, { protocolVersion: "0.1", editors: [await rustudio.capabilities(), mobileCapabilities] });
   }
   if (req.method === "POST" && url.pathname === "/v1/tools/call") {
+    let requestId = "unknown";
+    let editor: EditorId | undefined;
+    let tool: ToolName | undefined;
+    const startedAt = Date.now();
     try {
-      const body = await readBody(req) as { id?: string; editor?: EditorId; tool?: ToolName; arguments?: Record<string, unknown> };
-      if (!body.id || !body.editor || !body.tool || !body.arguments) return send(res, 400, { code: "INVALID_ARGUMENTS", error: "id, editor, tool and arguments are required" });
-      if (body.editor !== "rustudio") return send(res, 409, { id: body.id, ok: false, error: { code: "EDITOR_DISCONNECTED", message: "Mobile Studio Adapter is not implemented or connected.", retryable: false }, completedAt: new Date().toISOString() });
-      const data = await rustudio.call(body.tool, body.arguments);
-      return send(res, 200, { id: body.id, ok: true, data, completedAt: new Date().toISOString() });
+      const body = await readBody(req) as { id?: unknown; editor?: unknown; tool?: unknown; arguments?: unknown };
+      if (typeof body.id !== "string" || !/^[a-zA-Z0-9-]{8,64}$/.test(body.id)) return send(res, 400, { code: "INVALID_REQUEST_ID", error: "id must be an 8-64 character request identifier." });
+      requestId = body.id;
+      editor = EditorIdSchema.parse(body.editor);
+      tool = ToolNameSchema.parse(body.tool);
+      if (!body.arguments || typeof body.arguments !== "object" || Array.isArray(body.arguments)) return send(res, 400, { code: "INVALID_ARGUMENTS", error: "arguments must be an object." });
+      const validated = ToolSchemas[tool].parse({ ...body.arguments, editor });
+      if (editor !== "rustudio") {
+        await audit({ requestId, editor, tool, outcome: "rejected", code: "EDITOR_DISCONNECTED", durationMs: Date.now() - startedAt });
+        return send(res, 409, { id: requestId, ok: false, error: { code: "EDITOR_DISCONNECTED", message: "Mobile Studio Adapter is not implemented or connected.", retryable: false }, completedAt: new Date().toISOString() });
+      }
+      const data = await rustudio.call(tool, validated as Record<string, unknown>);
+      await audit({ requestId, editor, tool, outcome: "success", durationMs: Date.now() - startedAt });
+      return send(res, 200, { id: requestId, ok: true, data, completedAt: new Date().toISOString() });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown adapter error";
-      return send(res, 502, { ok: false, error: { code: "EDITOR_ERROR", message, retryable: true }, completedAt: new Date().toISOString() });
+      const validationError = error && typeof error === "object" && "issues" in error;
+      const status = validationError || message.includes("valid JSON") ? 400 : 502;
+      const code = validationError ? "INVALID_ARGUMENTS" : status === 400 ? "INVALID_JSON" : "EDITOR_ERROR";
+      await audit({ requestId, editor, tool, outcome: "error", code, durationMs: Date.now() - startedAt });
+      return send(res, status, { id: requestId, ok: false, error: { code, message: status === 400 ? "Request validation failed." : message, retryable: status === 502 }, completedAt: new Date().toISOString() });
     }
   }
   return send(res, 404, { code: "NOT_FOUND", error: "Unknown endpoint" });
