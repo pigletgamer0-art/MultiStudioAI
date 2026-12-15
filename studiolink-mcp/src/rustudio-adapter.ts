@@ -58,14 +58,15 @@ export class RustudioAdapter {
       try { await this.connect(); } catch { /* report disconnected honestly */ }
     }
     if (!this.connected || !this.client) return { editor: "rustudio", version: "unknown", connected: false, tools: [] };
+    const client = this.client;
     try {
-      const { tools } = await this.client.listTools();
+      const { tools } = await client.listTools();
       const names = new Set(tools.map(item => item.name));
       const supported = (Object.entries(RUSTUDIO_TOOL_MAP) as [ToolName, string[]][])
         .filter(([, required]) => required.every(name => names.has(name))).map(([name]) => name);
       let toolGroups: string[] | undefined;
       try {
-        const session = await this.client.callTool({ name: "session_info", arguments: {} });
+        const session = await client.callTool({ name: "session_info", arguments: {} });
         if (!session.isError) toolGroups = parseSessionGroups(session.content);
       } catch { /* group status remains unknown; tool calls still surface editor errors */ }
       return {
@@ -82,11 +83,12 @@ export class RustudioAdapter {
   async call(tool: ToolName, args: Record<string, unknown>): Promise<unknown> {
     if (!this.connected || !this.client) await this.connect();
     if (!this.client) throw new Error("Rustudio MCP connection is not ready.");
+    const client = this.client;
     const mapped = this.mapArguments(tool, args);
     const calls = mapped.calls ?? [{ name: RUSTUDIO_TOOL_MAP[tool][0]!, arguments: mapped.arguments }];
     const results: unknown[] = [];
     for (const call of calls) {
-      const result = await this.client.callTool({ name: call.name, arguments: call.arguments });
+      const result = await client.callTool({ name: call.name, arguments: call.arguments });
       if (result.isError) throw new Error(result.content.map(item => "text" in item ? item.text : "").join("\n") || `Rustudio tool ${call.name} failed`);
       results.push(...result.content);
     }
