@@ -52,6 +52,14 @@ for (const tool of ToolNameSchema.options) {
         throw new BridgeError("Operación bloqueada: configura STUDIOLINK_ALLOW_WRITES=true de forma consciente en el proceso MCP para habilitar modificaciones y playtest.", "WRITES_DISABLED");
       }
       const data = await callEditorTool(parsed.editor, tool, parsed as Record<string, unknown>);
+      if (tool === "get_screenshot" && Array.isArray(data)) {
+        const content = data.filter((item): item is { type: "text"; text: string } | { type: "image"; data: string; mimeType: string } =>
+          !!item && typeof item === "object" &&
+          ((("type" in item) && item.type === "text" && "text" in item) ||
+           (("type" in item) && item.type === "image" && "data" in item && "mimeType" in item))
+        );
+        return { content };
+      }
       return textResult({ ok: true, editor: parsed.editor, tool, data });
     } catch (error) {
       const message = error instanceof BridgeError ? error.message : error instanceof Error ? error.message : "Error inesperado";
