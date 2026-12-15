@@ -30,7 +30,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body) headers.set("content-type", "application/json");
   let response: Response;
   try {
-    response = await fetch(new URL(path, base), { ...init, headers, signal: AbortSignal.timeout(8_000) });
+    response = await fetch(new URL(path, base), { ...init, headers, signal: AbortSignal.timeout(path === "/v1/tools/call" ? 125_000 : 8_000) });
   } catch {
     throw new BridgeError("Studio Bridge no responde. Inicia el agente local y comprueba su estado.", "BRIDGE_UNAVAILABLE", true);
   }
