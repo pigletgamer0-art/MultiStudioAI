@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { EditorCapabilities, ToolName } from "./contracts.js";
 
-const TOOL_MAP: Record<ToolName, string[]> = {
+export const RUSTUDIO_TOOL_MAP: Record<ToolName, string[]> = {
   get_project: ["session_info"], get_objects: ["get_tree"], create_part: ["create_instance"],
   create_script: ["create_instance", "set_source"], edit_script: ["set_source"],
   run_project: ["play", "stop"], get_errors: ["read_output"], get_screenshot: ["screenshot"],
@@ -51,12 +51,12 @@ export class RustudioAdapter {
     if (!this.connected || !this.client) await this.connect();
     if (!this.client) throw new Error("Rustudio MCP connection is not ready.");
     const mapped = this.mapArguments(tool, args);
-    const calls = mapped.calls ?? [{ name: TOOL_MAP[tool][0]!, arguments: mapped.arguments }];
+    const calls = mapped.calls ?? [{ name: RUSTUDIO_TOOL_MAP[tool][0]!, arguments: mapped.arguments }];
     const results: unknown[] = [];
     for (const call of calls) {
       const result = await this.client.callTool({ name: call.name, arguments: call.arguments });
       if (result.isError) throw new Error(result.content.map(item => "text" in item ? item.text : "").join("\n") || `Rustudio tool ${call.name} failed`);
-      results.push(result.content);
+      results.push(...result.content);
     }
     return results.length === 1 ? results[0] : results;
   }
