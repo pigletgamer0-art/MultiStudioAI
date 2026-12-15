@@ -7,9 +7,13 @@ Base de implementación del servidor MCP para conectar ChatGPT con editores Robl
 - Servidor MCP TypeScript con SDK oficial v2 y transporte stdio.
 - Once herramientas MCP registradas con esquemas Zod.
 - Bridge Agent HTTP local, autenticado con token obligatorio y limitado a loopback.
-- Adaptador Rustudio cliente MCP contrastado con los nombres de herramientas publicados en el código fuente oficial.\n- Detección de grupos MCP activos de Rustudio mediante `session_info` y filtrado de capacidades.\n- Capturas PNG de Rustudio conservadas como bloques de imagen MCP.\n- Mobile Studio se declara desconectado hasta implementar su integración.
+- Adaptador Rustudio cliente MCP contrastado con los nombres de herramientas publicados en el código fuente oficial.
+- Detección de grupos MCP activos de Rustudio mediante `session_info` y filtrado de capacidades.
+- Capturas PNG de Rustudio conservadas como bloques de imagen MCP.
+- Mobile Studio se declara desconectado hasta implementar su integración.
 - Las operaciones de escritura y playtest quedan bloqueadas por defecto en el servidor MCP.
-- El Bridge valida de nuevo los argumentos, limita la frecuencia y registra metadatos de auditoría sin guardar código fuente ni argumentos completos.\n- Cada operación de escritura/playtest requiere una aprobación individual en la terminal local: se debe escribir exactamente `YES`; si no hay TTY, se deniega.
+- El Bridge valida de nuevo los argumentos, limita la frecuencia y registra metadatos de auditoría sin guardar código fuente ni argumentos completos.
+- Cada operación de escritura/playtest requiere una aprobación individual en la terminal local: se debe escribir exactamente `YES`; si no hay TTY, se deniega.
 
 **No se ha ejecutado todavía una prueba end-to-end contra un Rustudio abierto.** No se debe considerar listo para producción.
 
@@ -56,7 +60,8 @@ Además, el Bridge solicita confirmación local para cada operación de escritur
 - Valida editor, herramienta y argumentos otra vez en el propio Bridge.
 - Límite de cuerpo HTTP de 256 KiB y limitación de frecuencia (60 solicitudes/minuto por defecto).
 - Registro JSONL en `.studiolink-audit.jsonl` con hora, ID, editor, herramienta, resultado, código de error y duración. No almacena el código fuente ni argumentos completos.
-- El archivo de auditoría se crea con permisos restrictivos cuando el sistema operativo los respeta.\n- Cada escritura/playtest requiere confirmación local exacta `YES`; las ejecuciones no interactivas se deniegan.
+- El archivo de auditoría se crea con permisos restrictivos cuando el sistema operativo los respeta.
+- Cada escritura/playtest requiere confirmación local exacta `YES`; las ejecuciones no interactivas se deniegan.
 - No exponer el Bridge a Internet ni reenviar su puerto.
 
 ## Variables
@@ -70,13 +75,18 @@ Además, el Bridge solicita confirmación local para cada operación de escritur
 - `RUSTUDIO_MCP_URL`: endpoint MCP de Rustudio.
 - `RUSTUDIO_MCP_TOKEN`: token opcional configurado en Rustudio.
 
-## Compatibilidad Rustudio\n\nLa matriz de mapeo y los límites de compatibilidad están en [docs/RUSTUDIO_COMPATIBILITY.md](docs/RUSTUDIO_COMPATIBILITY.md). Los nombres de herramientas se contrastaron con el repositorio oficial `rustudio-org/rustudio`; aún falta validar la comunicación contra una instancia en ejecución.\n\n## Pendiente antes de producción
+## Compatibilidad Rustudio
+
+La matriz de mapeo y los límites de compatibilidad están en [docs/RUSTUDIO_COMPATIBILITY.md](docs/RUSTUDIO_COMPATIBILITY.md). Los nombres de herramientas se contrastaron con el repositorio oficial `rustudio-org/rustudio`; aún falta validar la comunicación contra una instancia en ejecución.
+
+## Pendiente antes de producción
 
 1. Ejecutar CI y resolver cualquier aviso que reporte `npm audit`; la revisión previa detectó avisos que deben quedar resueltos antes de producción.
 2. Pruebas end-to-end con Rustudio real y confirmación de esquemas de herramientas.
 3. Revisar la experiencia de aprobación local y añadir una interfaz de aprobación gestionada si el host de despliegue no dispone de TTY.
 4. Adaptador Mobile Studio integrado en una base fuente modificable.
 5. Transporte remoto seguro Streamable HTTP/OAuth, si se necesita acceso cloud.
-6. Pruebas de concurrencia, rotación de logs y manejo de capturas binarias.\n7. Añadir y versionar un `package-lock.json` para instalaciones reproducibles.
+6. Pruebas de concurrencia, rotación de logs y manejo de capturas binarias.
+7. Añadir y versionar un `package-lock.json` para instalaciones reproducibles.
 
 La arquitectura actual es local stdio + HTTP loopback. No se presenta como una conexión cloud ya operativa.
