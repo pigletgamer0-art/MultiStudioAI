@@ -28,7 +28,7 @@ export async function confirmOperation(
   const terminal = createInterface({ input, output });
   try {
     const summary = safeSummary(tool, args);
-    const answer = await terminal.question(`\n[StudioLink Approval] Solicitud: ${summary}\n¿Autorizar esta única operación? Escribe YES para continuar: `);
+    const signal = AbortSignal.timeout(120_000);\n    const answer = await terminal.question(`\n[StudioLink Approval] Solicitud: ${summary}\n¿Autorizar esta única operación? Escribe YES para continuar (máximo 2 minutos): `, { signal }).catch(() => "");
     return answer.trim() === "YES";
   } finally {
     terminal.close();
