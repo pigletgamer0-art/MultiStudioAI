@@ -61,9 +61,18 @@ export class RustudioAdapter {
     try {
       const { tools } = await this.client.listTools();
       const names = new Set(tools.map(item => item.name));
-      const supported = (Object.entries(TOOL_MAP) as [ToolName, string[]][])
+      const supported = (Object.entries(RUSTUDIO_TOOL_MAP) as [ToolName, string[]][])
         .filter(([, required]) => required.every(name => names.has(name))).map(([name]) => name);
-      return { editor: "rustudio", version: "detected", connected: true, platform: "unknown", tools: supported };
+      let toolGroups: string[] | undefined;
+      try {
+        const session = await this.client.callTool({ name: "session_info", arguments: {} });
+        if (!session.isError) toolGroups = parseSessionGroups(session.content);
+      } catch { /* group status remains unknown; tool calls still surface editor errors */ }
+      return {
+        editor: "rustudio", version: "detected", connected: true, platform: "unknown",
+        tools: toolGroups ? filterRustudioToolsByGroups(supported, toolGroups) : supported,
+        ...(toolGroups ? { toolGroups, groupsKnown: true } : { groupsKnown: false })
+      };
     } catch {
       this.connected = false;
       return { editor: "rustudio", version: "unknown", connected: false, tools: [] };
@@ -81,7 +90,7 @@ export class RustudioAdapter {
       if (result.isError) throw new Error(result.content.map(item => "text" in item ? item.text : "").join("\n") || `Rustudio tool ${call.name} failed`);
       results.push(...result.content);
     }
-    return results.length === 1 ? results[0] : results;
+    return results;
   }
 
   private mapArguments(tool: ToolName, args: Record<string, unknown>): { arguments: Record<string, unknown>; calls?: { name: string; arguments: Record<string, unknown> }[] } {
