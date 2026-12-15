@@ -8,6 +8,29 @@ export const RUSTUDIO_TOOL_MAP: Record<ToolName, string[]> = {
   create_model: ["create_instance"], modify_lighting: ["set_properties"], create_gui: ["create_instance"]
 };
 
+const TOOL_GROUP: Record<ToolName, string> = {
+  get_project: "read", get_objects: "read", create_part: "edit", create_script: "edit",
+  edit_script: "edit", run_project: "play", get_errors: "read", get_screenshot: "read",
+  create_model: "edit", modify_lighting: "edit", create_gui: "edit"
+};
+
+export function filterRustudioToolsByGroups(tools: ToolName[], groups: string[]): ToolName[] {
+  const enabled = new Set(groups);
+  return tools.filter(tool => enabled.has(TOOL_GROUP[tool]));
+}
+
+function parseSessionGroups(content: unknown): string[] | undefined {
+  if (!Array.isArray(content)) return undefined;
+  const textBlock = content.find(item => !!item && typeof item === "object" && "type" in item && item.type === "text" && "text" in item);
+  if (!textBlock || typeof textBlock !== "object" || !("text" in textBlock) || typeof textBlock.text !== "string") return undefined;
+  try {
+    const parsed = JSON.parse(textBlock.text) as { mcp?: { groups?: unknown } };
+    return Array.isArray(parsed.mcp?.groups) && parsed.mcp.groups.every(group => typeof group === "string")
+      ? parsed.mcp.groups
+      : undefined;
+  } catch { return undefined; }
+}
+
 export class RustudioAdapter {
   private client: Client | undefined;
   private connected = false;
