@@ -11,7 +11,8 @@
     "start": "node dist/server.js",
     "start:bridge": "node dist/bridge-agent.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "audit": "npm audit --audit-level=high"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.0.0",
