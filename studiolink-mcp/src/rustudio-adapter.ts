@@ -55,6 +55,10 @@ export function filterRustudioToolsByGroups(tools: ToolName[], groups: string[])
   return tools.filter(tool => enabled.has(TOOL_GROUP[tool]));
 }
 
+export function mapGetObjectsArguments(args: { path?: string; depth: number; limit: number; offset: number }): Record<string, unknown> {
+  return { path: args.path ?? "game", depth: args.depth, limit: args.limit, offset: args.offset };
+}
+
 function parseSessionGroups(content: unknown): string[] | undefined {
   if (!Array.isArray(content)) return undefined;
   const textBlock = content.find(item => !!item && typeof item === "object" && "type" in item && item.type === "text" && "text" in item);
@@ -148,7 +152,7 @@ export class RustudioAdapter {
   private mapArguments(tool: ToolName, args: Record<string, unknown>): { arguments: Record<string, unknown>; calls?: { name: string; arguments: Record<string, unknown> }[] } {
     switch (tool) {
       case "get_project": return { arguments: {} };
-      case "get_objects": return { arguments: { path: args.path ?? "game", depth: args.depth ?? 4 } };
+      case "get_objects": return { arguments: mapGetObjectsArguments({ path: args.path as string | undefined, depth: Number(args.depth ?? 4), limit: Number(args.limit ?? 200), offset: Number(args.offset ?? 0) }) };
       case "create_part": {
         const properties: Record<string, unknown> = { Position: args.position, Size: args.size, Anchored: args.anchored };
         if (args.color) properties.Color = args.color;
