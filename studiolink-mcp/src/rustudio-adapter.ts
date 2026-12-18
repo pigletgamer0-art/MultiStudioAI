@@ -130,7 +130,7 @@ export class RustudioAdapter {
         available.has("delete_instances"),
         async (name, arguments_) => {
           const result = await client.callTool({ name, arguments: arguments_ });
-          return { isError: result.isError, content: result.content };
+          return { ...(result.isError === undefined ? {} : { isError: result.isError }), content: result.content };
         }
       );
     }
