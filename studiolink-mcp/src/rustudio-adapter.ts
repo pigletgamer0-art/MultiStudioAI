@@ -55,7 +55,7 @@ export function filterRustudioToolsByGroups(tools: ToolName[], groups: string[])
   return tools.filter(tool => enabled.has(TOOL_GROUP[tool]));
 }
 
-export function mapGetObjectsArguments(args: { path?: string; depth: number; limit: number; offset: number }): Record<string, unknown> {
+export function mapGetObjectsArguments(args: { path?: string | undefined; depth: number; limit: number; offset: number }): Record<string, unknown> {
   return { path: args.path ?? "game", depth: args.depth, limit: args.limit, offset: args.offset };
 }
 
