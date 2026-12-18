@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { filterRustudioToolsByGroups, RUSTUDIO_TOOL_MAP } from "./rustudio-adapter.js";
+import { describe, expect, it, vi } from "vitest";
+import { createScriptWithRollback, filterRustudioToolsByGroups, RUSTUDIO_TOOL_MAP } from "./rustudio-adapter.js";
 
 describe("Rustudio MCP compatibility map", () => {
   it("maps the eleven StudioLink operations to Rustudio's documented MCP tools", () => {
@@ -27,5 +27,45 @@ describe("Rustudio MCP compatibility map", () => {
       "create_part", "create_script", "edit_script", "create_model", "modify_lighting", "create_gui"
     ]);
     expect(filterRustudioToolsByGroups(all, ["play"])).toEqual(["run_project"]);
+  });
+});
+
+describe("createScriptWithRollback", () => {
+  it("removes the newly created script if source assignment fails", async () => {
+    const invoke = vi.fn(async (name: string) => {
+      if (name === "set_source") throw new Error("source rejected");
+      return { content: [], isError: false };
+    });
+    await expect(createScriptWithRollback(
+      "ServerScriptService.TestScript", "Script", "print('test')", true, invoke
+    )).rejects.toThrow(/newly created instance was removed/);
+    expect(invoke).toHaveBeenNthCalledWith(1, "create_instance", {
+      parent: "ServerScriptService", class: "Script", name: "TestScript"
+    });
+    expect(invoke).toHaveBeenNthCalledWith(3, "delete_instances", {
+      paths: ["ServerScriptService.TestScript"]
+    });
+  });
+
+  it("reports when rollback is unavailable instead of claiming cleanup", async () => {
+    const invoke = vi.fn(async (name: string) => {
+      if (name === "set_source") throw new Error("source rejected");
+      return { content: [], isError: false };
+    });
+    await expect(createScriptWithRollback(
+      "Workspace.Model.Script", "Script", "", false, invoke
+    )).rejects.toThrow(/automatic rollback is unavailable/);
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports both source and rollback failures", async () => {
+    const invoke = vi.fn(async (name: string) => {
+      if (name === "set_source") throw new Error("source rejected");
+      if (name === "delete_instances") return { content: [], isError: true };
+      return { content: [], isError: false };
+    });
+    await expect(createScriptWithRollback(
+      "Workspace.Model.Script", "Script", "", true, invoke
+    )).rejects.toThrow(/rollback also failed/);
   });
 });
