@@ -9,7 +9,7 @@ Fuente: https://github.com/rustudio-org/rustudio/blob/main/src/mcp/tools.rs
 | StudioLink | Herramientas MCP de Rustudio | Grupo |
 |---|---|---|
 | `get_project` | `session_info` | read |
-| `get_objects` | `get_tree` | read |
+| `get_objects` | `get_tree` (path, depth, limit, offset) | read |
 | `create_part` | `create_instance` | edit |
 | `create_script` | `create_instance` + `set_source`; compensación con `delete_instances` si falla la asignación de código | edit |
 | `edit_script` | `set_source` | edit |
@@ -46,3 +46,8 @@ Antes de producción, probar con Rustudio abierto:
 5. Ejecutar y detener Play/Run.
 6. Obtener una captura PNG y comprobar que el host recibe un bloque de imagen.
 7. Confirmar que un grupo desactivado no se anuncia como capacidad disponible.
+
+
+## Lectura paginada del árbol
+
+`get_objects` expone `depth` (1-12), `limit` (1-2000) y `offset` (0 o mayor). StudioLink reenvía estos campos a `get_tree`, que devuelve `next_offset` cuando hay más resultados. El cliente puede repetir la consulta con ese desplazamiento para continuar la lectura sin perder nodos por el límite de página.
