@@ -14,6 +14,7 @@ Base de implementación del servidor MCP para conectar ChatGPT con editores Robl
 - Las operaciones de escritura y playtest quedan bloqueadas por defecto en el servidor MCP.
 - El Bridge valida de nuevo los argumentos, limita la frecuencia y registra metadatos de auditoría sin guardar código fuente ni argumentos completos.
 - Cada operación de escritura/playtest requiere una aprobación individual en la terminal local: se debe escribir exactamente `YES`; si no hay TTY, se deniega.
+- `create_script` intenta borrar la instancia recién creada con `delete_instances` si falla la asignación de código; si el editor no admite el borrado o este falla, devuelve un error explícito indicando que hay que inspeccionar el árbol.
 
 **No se ha ejecutado todavía una prueba end-to-end contra un Rustudio abierto.** No se debe considerar listo para producción.
 
