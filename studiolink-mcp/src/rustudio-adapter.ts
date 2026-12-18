@@ -1,6 +1,42 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { EditorCapabilities, ToolName } from "./contracts.js";
 
+export type RustudioToolInvoker = (name: string, args: Record<string, unknown>) => Promise<{ isError?: boolean; content: unknown[] }>;
+
+export async function createScriptWithRollback(
+  path: string,
+  className: unknown,
+  source: unknown,
+  supportsDelete: boolean,
+  invoke: RustudioToolInvoker
+): Promise<unknown[]> {
+  const separator = path.lastIndexOf(".");
+  const parent = separator < 0 ? "ServerScriptService" : path.slice(0, separator);
+  const name = path.slice(separator + 1);
+  const created = await invoke("create_instance", { parent, class: className, name });
+  if (created.isError) throw new Error("Rustudio could not create the script instance.");
+
+  let sourceResult: { isError?: boolean; content: unknown[] };
+  try {
+    sourceResult = await invoke("set_source", { path, source });
+    if (sourceResult.isError) throw new Error("Rustudio rejected the script source.");
+  } catch (error) {
+    const cause = error instanceof Error ? error.message : "unknown source error";
+    if (!supportsDelete) {
+      throw new Error(`Script instance "${path}" was created, but assigning its source failed; automatic rollback is unavailable because Rustudio does not expose delete_instances. Cause: ${cause}`);
+    }
+    try {
+      const rollback = await invoke("delete_instances", { paths: [path] });
+      if (rollback.isError) throw new Error("Rustudio rejected the rollback request.");
+    } catch (rollbackError) {
+      const rollbackMessage = rollbackError instanceof Error ? rollbackError.message : "unknown rollback error";
+      throw new Error(`Assigning source to "${path}" failed (${cause}) and rollback also failed (${rollbackMessage}). Inspect the project tree before retrying.`);
+    }
+    throw new Error(`Assigning source to "${path}" failed; the newly created instance was removed. Cause: ${cause}`);
+  }
+  return [...created.content, ...sourceResult.content];
+}
+
 export const RUSTUDIO_TOOL_MAP: Record<ToolName, string[]> = {
   get_project: ["session_info"], get_objects: ["get_tree"], create_part: ["create_instance"],
   create_script: ["create_instance", "set_source"], edit_script: ["set_source"],
@@ -84,6 +120,20 @@ export class RustudioAdapter {
     if (!this.connected || !this.client) await this.connect();
     if (!this.client) throw new Error("Rustudio MCP connection is not ready.");
     const client = this.client;
+    if (tool === "create_script") {
+      const { tools } = await client.listTools();
+      const available = new Set(tools.map(item => item.name));
+      return createScriptWithRollback(
+        String(args.path),
+        args.className,
+        args.source,
+        available.has("delete_instances"),
+        async (name, arguments_) => {
+          const result = await client.callTool({ name, arguments: arguments_ });
+          return { isError: result.isError, content: result.content };
+        }
+      );
+    }
     const mapped = this.mapArguments(tool, args);
     const calls = mapped.calls ?? [{ name: RUSTUDIO_TOOL_MAP[tool][0]!, arguments: mapped.arguments }];
     const results: unknown[] = [];
