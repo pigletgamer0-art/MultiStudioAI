@@ -39,7 +39,9 @@ export const ToolSchemas = {
   get_objects: z.object({
     editor: EditorIdSchema,
     path: InstancePathSchema.optional(),
-    depth: z.number().int().min(1).max(12).default(4)
+    depth: z.number().int().min(1).max(12).default(4),
+    limit: z.number().int().min(1).max(2000).default(200),
+    offset: z.number().int().min(0).default(0)
   }),
   create_part: z.object({
     editor: EditorIdSchema,
