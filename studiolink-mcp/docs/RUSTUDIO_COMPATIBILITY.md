@@ -11,7 +11,7 @@ Fuente: https://github.com/rustudio-org/rustudio/blob/main/src/mcp/tools.rs
 | `get_project` | `session_info` | read |
 | `get_objects` | `get_tree` | read |
 | `create_part` | `create_instance` | edit |
-| `create_script` | `create_instance` + `set_source` | edit |
+| `create_script` | `create_instance` + `set_source`; compensación con `delete_instances` si falla la asignación de código | edit |
 | `edit_script` | `set_source` | edit |
 | `run_project` | `play` / `stop` | play |
 | `get_errors` | `read_output` filtrado por `error` | read |
@@ -32,7 +32,7 @@ Rustudio devuelve una captura PNG como bloque MCP de imagen. StudioLink conserva
 
 - La matriz valida nombres y grupos en el código fuente, no sustituye una prueba end-to-end con una instancia de Rustudio en ejecución.
 - Los parámetros se validan contra los esquemas publicados por Rustudio en la revisión consultada; un cambio futuro de la API puede requerir actualizar el adaptador.
-- `create_script` usa dos llamadas consecutivas. Si la segunda falla, puede quedar creado un script vacío; una compensación/rollback transaccional sigue pendiente.
+- `create_script` crea la instancia y luego asigna su código. Si `set_source` falla, StudioLink intenta compensar la operación con `delete_instances` (`paths: [path]`). Si Rustudio no expone esa herramienta o el borrado falla, el error informa que puede quedar un objeto parcial; no se declara un rollback exitoso sin confirmación.
 - Las herramientas de Rustudio deben estar habilitadas en el panel MCP. Las operaciones de escritura también requieren la aprobación local de StudioLink.
 - Mobile Studio es un objetivo separado. No se reutiliza ni se presupone que su protocolo sea el de Rustudio Android.
 
