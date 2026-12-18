@@ -7,7 +7,8 @@ Base de implementación del servidor MCP para conectar ChatGPT con editores Robl
 - Servidor MCP TypeScript con SDK oficial v2 y transporte stdio.
 - Once herramientas MCP registradas con esquemas Zod.
 - Bridge Agent HTTP local, autenticado con token obligatorio y limitado a loopback.
-- Adaptador Rustudio cliente MCP contrastado con los nombres de herramientas publicados en el código fuente oficial.
+- Adaptador Rustudio cliente MCP contrastado con los nombres y esquemas de herramientas publicados en el código fuente oficial.
+- `get_objects` admite paginación (`limit` y `offset`) y reenvía esos parámetros a `get_tree` para evitar lecturas truncadas sin posibilidad de continuar.
 - Detección de grupos MCP activos de Rustudio mediante `session_info` y filtrado de capacidades.
 - Capturas PNG de Rustudio conservadas como bloques de imagen MCP.
 - Mobile Studio se declara desconectado hasta implementar su integración.
@@ -82,8 +83,8 @@ La matriz de mapeo y los límites de compatibilidad están en [docs/RUSTUDIO_COM
 
 ## Pendiente antes de producción
 
-1. Ejecutar CI y resolver cualquier aviso que reporte `npm audit`; la revisión previa detectó avisos que deben quedar resueltos antes de producción.
-2. Pruebas end-to-end con Rustudio real y confirmación de esquemas de herramientas.
+1. CI del commit `65f7e04` pasó auditoría, typecheck, build y tests. Repetir la verificación después de los últimos cambios de paginación.
+2. Pruebas end-to-end con Rustudio real y confirmación de esquemas de herramientas en una instancia abierta.
 3. Revisar la experiencia de aprobación local y añadir una interfaz de aprobación gestionada si el host de despliegue no dispone de TTY.
 4. Adaptador Mobile Studio integrado en una base fuente modificable.
 5. Transporte remoto seguro Streamable HTTP/OAuth, si se necesita acceso cloud.
