@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createScriptWithRollback, filterRustudioToolsByGroups, RUSTUDIO_TOOL_MAP } from "./rustudio-adapter.js";
+import { createScriptWithRollback, filterRustudioToolsByGroups, mapGetObjectsArguments, RUSTUDIO_TOOL_MAP } from "./rustudio-adapter.js";
 
 describe("Rustudio MCP compatibility map", () => {
   it("maps the eleven StudioLink operations to Rustudio's documented MCP tools", () => {
@@ -67,5 +67,20 @@ describe("createScriptWithRollback", () => {
     await expect(createScriptWithRollback(
       "Workspace.Model.Script", "Script", "", true, invoke
     )).rejects.toThrow(/rollback also failed/);
+  });
+});
+
+
+describe("get_objects pagination mapping", () => {
+  it("forwards path, depth, limit and offset to Rustudio get_tree", () => {
+    expect(mapGetObjectsArguments({ path: "Workspace", depth: 6, limit: 500, offset: 200 })).toEqual({
+      path: "Workspace", depth: 6, limit: 500, offset: 200
+    });
+  });
+
+  it("uses the DataModel root when no path is supplied", () => {
+    expect(mapGetObjectsArguments({ depth: 4, limit: 200, offset: 0 })).toEqual({
+      path: "game", depth: 4, limit: 200, offset: 0
+    });
   });
 });
