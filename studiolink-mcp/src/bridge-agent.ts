@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
+import { isJsonContentType } from "./http-policy.js";
 import { appendAuditRecord } from "./audit-log.js";
 import { dispatchWithRequiredAudit } from "./write-dispatch.js";
 import { resolve } from "node:path";
@@ -32,6 +33,7 @@ function authorized(req: IncomingMessage): boolean {
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
 function send(res: ServerResponse, status: number, value: unknown): void {
+  if (res.destroyed || res.writableEnded) return;
   const body = JSON.stringify(value);
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(body), "cache-control": "no-store", "x-content-type-options": "nosniff" });
   res.end(body);
@@ -77,6 +79,7 @@ const server = createServer(async (req, res) => {
     return send(res, 200, { protocolVersion: "0.1", editors: [await rustudio.capabilities(), mobileCapabilities] });
   }
   if (req.method === "POST" && url.pathname === "/v1/tools/call") {
+    if (!isJsonContentType(req.headers["content-type"])) return send(res, 415, { code: "UNSUPPORTED_MEDIA_TYPE", error: "Content-Type must be application/json." });
     let requestId = "unknown";
     let editor: EditorId | undefined;
     let tool: ToolName | undefined;
