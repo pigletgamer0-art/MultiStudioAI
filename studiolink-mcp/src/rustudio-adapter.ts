@@ -59,6 +59,10 @@ export function mapGetObjectsArguments(args: { path?: string | undefined; depth:
   return { path: args.path ?? "game", depth: args.depth, limit: args.limit, offset: args.offset };
 }
 
+export function mapModifyLightingArguments(properties: unknown): Record<string, unknown> {
+  return { path: "game.Lighting", properties };
+}
+
 function parseSessionGroups(content: unknown): string[] | undefined {
   if (!Array.isArray(content)) return undefined;
   const textBlock = content.find(item => !!item && typeof item === "object" && "type" in item && item.type === "text" && "text" in item);
@@ -173,7 +177,7 @@ export class RustudioAdapter {
       case "get_errors": return { arguments: { levels: ["error"], limit: args.limit ?? 50 } };
       case "get_screenshot": return { arguments: {} };
       case "create_model": return { arguments: { parent: args.parentPath ?? "Workspace", class: "Model", name: args.name } };
-      case "modify_lighting": return { arguments: { path: "Lighting", properties: args.properties } };
+      case "modify_lighting": return { arguments: mapModifyLightingArguments(args.properties) };
       case "create_gui": return { arguments: { parent: args.parentPath ?? "StarterGui", class: args.className, name: args.name } };
     }
   }
