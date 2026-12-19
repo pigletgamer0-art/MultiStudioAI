@@ -18,6 +18,8 @@ export async function appendAuditRecord(path: string, event: AuditEvent): Promis
     // itself so the permission check does not depend on the path after open().
     await handle.chmod(0o600);
     await handle.writeFile(JSON.stringify(record) + "\n", "utf8");
+    // Flush the approval record before allowing the caller to dispatch a write.
+    await handle.sync();
   } finally {
     await handle.close();
   }
