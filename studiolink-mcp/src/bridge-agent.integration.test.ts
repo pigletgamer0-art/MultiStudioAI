@@ -1,0 +1,175 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createBridgeServer } from "./bridge-agent.js";
+import type { EditorCapabilities, ToolName } from "./contracts.js";
+import type { BridgeServerOptions } from "./bridge-agent.js";
+
+const TOKEN = "integration-test-token-0123456789abcdef";
+let server: Server | undefined;
+let baseUrl = "";
+let auditDirectory = "";
+
+function makeAdapter() {
+  const capabilities: EditorCapabilities = {
+    editor: "rustudio", version: "test", connected: true, tools: ["get_project", "create_part"]
+  };
+  return {
+    capabilities: vi.fn(async () => capabilities),
+    call: vi.fn(async (_tool: ToolName, _args: Record<string, unknown>) => ({ called: true })),
+    connect: vi.fn(async () => undefined),
+    close: vi.fn(async () => undefined)
+  };
+}
+
+async function startServer(overrides: Partial<BridgeServerOptions> = {}) {
+  auditDirectory = await mkdtemp(join(tmpdir(), "studiolink-bridge-test-"));
+  const adapter = makeAdapter();
+  const options: BridgeServerOptions = {
+    token: TOKEN,
+    auditPath: join(auditDirectory, "audit.jsonl"),
+    rateLimit: 60,
+    rustudio: adapter,
+    ...overrides,
+    rustudio: overrides.rustudio ?? adapter
+  };
+  server = createBridgeServer(options);
+  await new Promise<void>((resolve, reject) => {
+    server!.once("error", reject);
+    server!.listen(0, "127.0.0.1", () => resolve());
+  });
+  const address = server.address() as AddressInfo;
+  baseUrl = `http://127.0.0.1:${address.port}`;
+  return { adapter, options };
+}
+
+async function stopServer() {
+  if (server?.listening) {
+    await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
+  }
+  server = undefined;
+  if (auditDirectory) await rm(auditDirectory, { recursive: true, force: true });
+  auditDirectory = "";
+}
+
+function authHeaders(extra: Record<string, string> = {}) {
+  return { authorization: `Bearer ${TOKEN}`, ...extra };
+}
+
+async function postTool(payload: unknown, contentType = "application/json") {
+  return fetch(`${baseUrl}/v1/tools/call`, {
+    method: "POST",
+    headers: authHeaders({ "content-type": contentType }),
+    body: JSON.stringify(payload)
+  });
+}
+
+const readRequest = {
+  id: "request-0001",
+  editor: "rustudio",
+  tool: "get_project",
+  arguments: {}
+};
+
+afterEach(async () => {
+  await stopServer();
+  vi.restoreAllMocks();
+});
+
+describe("Bridge HTTP integration", () => {
+  it("creates an inert server until the caller explicitly listens", async () => {
+    const adapter = makeAdapter();
+    const built = createBridgeServer({
+      token: TOKEN,
+      auditPath: join(tmpdir(), "studiolink-inert-test.jsonl"),
+      rateLimit: 60,
+      rustudio: adapter
+    });
+    expect(built.listening).toBe(false);
+    expect(adapter.connect).not.toHaveBeenCalled();
+    await new Promise<void>((resolve, reject) => built.close(error => error ? reject(error) : resolve()));
+  });
+
+  it("rejects missing authentication and non-JSON media types", async () => {
+    const { adapter } = await startServer();
+    const unauthenticated = await fetch(`${baseUrl}/health`);
+    expect(unauthenticated.status).toBe(401);
+
+    const unsupported = await postTool(readRequest, "application/jsonp");
+    expect(unsupported.status).toBe(415);
+    expect(adapter.call).not.toHaveBeenCalled();
+  });
+
+  it("dispatches a validated read-only request through the injected adapter", async () => {
+    const { adapter } = await startServer();
+    const response = await postTool(readRequest);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ id: readRequest.id, ok: true, data: { called: true } });
+    expect(adapter.call).toHaveBeenCalledWith("get_project", { editor: "rustudio" });
+  });
+
+  it("rejects Mobile Studio calls while its adapter is disconnected", async () => {
+    const { adapter } = await startServer();
+    const response = await postTool({ ...readRequest, editor: "mobile-studio" });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "EDITOR_DISCONNECTED" } });
+    expect(adapter.call).not.toHaveBeenCalled();
+  });
+
+  it("requires local approval for writes and never dispatches a denied operation", async () => {
+    const approval = vi.fn(async () => false);
+    const { adapter } = await startServer({ confirmOperation: approval });
+    const response = await postTool({
+      id: "request-0002",
+      editor: "rustudio",
+      tool: "create_part",
+      arguments: { name: "TestPart" }
+    });
+    expect(response.status).toBe(403);
+    expect(approval).toHaveBeenCalledOnce();
+    expect(adapter.call).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the approval audit record cannot be persisted", async () => {
+    const auditWriter = vi.fn(async () => { throw new Error("simulated disk failure"); });
+    const { adapter } = await startServer({
+      confirmOperation: async () => true,
+      appendAuditRecord: auditWriter
+    });
+    const response = await postTool({
+      id: "request-0003",
+      editor: "rustudio",
+      tool: "create_part",
+      arguments: { name: "MustNotDispatch" }
+    });
+    expect(response.status).toBe(502);
+    expect(auditWriter).toHaveBeenCalled();
+    expect(adapter.call).not.toHaveBeenCalled();
+  });
+
+  it("persists the write approval record before invoking the editor adapter", async () => {
+    const { adapter, options } = await startServer({ confirmOperation: async () => true });
+    const response = await postTool({
+      id: "request-0004",
+      editor: "rustudio",
+      tool: "create_part",
+      arguments: { name: "ApprovedPart" }
+    });
+    expect(response.status).toBe(200);
+    expect(adapter.call).toHaveBeenCalledOnce();
+    const records = (await readFile(options.auditPath, "utf8")).trim().split("\n").map(line => JSON.parse(line) as Record<string, unknown>);
+    expect(records[0]).toMatchObject({ requestId: "request-0004", outcome: "approved-dispatch" });
+    expect(records[1]).toMatchObject({ requestId: "request-0004", outcome: "success" });
+  });
+
+  it("rejects malformed identifiers and non-object request envelopes", async () => {
+    await startServer();
+    const badId = await postTool({ ...readRequest, id: "bad" });
+    expect(badId.status).toBe(400);
+    const notObject = await postTool([]);
+    expect(notObject.status).toBe(400);
+  });
+});
