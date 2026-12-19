@@ -100,7 +100,7 @@ const server = createServer(async (req, res) => {
       }
       if (res.destroyed) return;
       const data = await dispatchWithRequiredAudit(
-        ReadOnlyTools.has(tool),
+        ReadOnlyTools.has(parsedTool),
         () => auditRequired({ requestId, editor, tool: parsedTool, outcome: "approved-dispatch", durationMs: Date.now() - startedAt }),
         () => rustudio.call(parsedTool, validated as Record<string, unknown>)
       );
