@@ -140,6 +140,18 @@ describe("modify_lighting argument mapping", () => {
 
 
 describe("RustudioAdapter connection recovery", () => {
+  it("rejects remote endpoints before creating a client or sending credentials", async () => {
+    vi.stubEnv("RUSTUDIO_MCP_URL", "http://example.com/mcp");
+    const createClient = vi.fn();
+    const adapter = new RustudioAdapter(createClient as never);
+    try {
+      await expect(adapter.connect()).rejects.toThrow(/HTTP loopback URL/);
+      expect(createClient).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("reports disconnected and disposes the client when the session probe loses transport", async () => {
     const client = {
       connect: vi.fn().mockResolvedValue(undefined),
