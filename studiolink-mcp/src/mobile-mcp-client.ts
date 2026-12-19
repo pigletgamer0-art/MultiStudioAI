@@ -12,23 +12,27 @@ interface JsonRpcFailure { jsonrpc: "2.0"; id: string | number | null; error: { 
 function validateJsonSchema(value: unknown, schema: unknown, path = "$" ): string | undefined {
   if (!schema || typeof schema !== "object" || Array.isArray(schema)) return "Invalid input schema at " + path;
   const rule = schema as Record<string, unknown>;
-  if (Array.isArray(rule.enum) && !rule.enum.some(candidate => Object.is(candidate, value))) return "Value at " + path + " is not allowed.";
+  if (Array.isArray(rule.enum) && !rule.enum.some(candidate => Object.is(candidate, value))) return "Value at " + path + " is not allowed."; 
+  if (Object.prototype.hasOwnProperty.call(rule, "const") && !Object.is(rule.const, value)) return "Value at " + path + " does not match const."; 
+  if (Array.isArray(rule.anyOf) && !rule.anyOf.some(candidate => !validateJsonSchema(value, candidate, path))) return "Value at " + path + " matches none of anyOf."; 
+  if (Array.isArray(rule.allOf)) for (const candidate of rule.allOf) { const issue = validateJsonSchema(value, candidate, path); if (issue) return issue; } 
+  if (Array.isArray(rule.oneOf) && rule.oneOf.filter(candidate => !validateJsonSchema(value, candidate, path)).length !== 1) return "Value at " + path + " must match exactly one oneOf schema.";
   if (rule.type === "object") {
     if (!value || typeof value !== "object" || Array.isArray(value)) return "Expected object at " + path;
     const obj = value as Record<string, unknown>;
     const props = rule.properties && typeof rule.properties === "object" && !Array.isArray(rule.properties) ? rule.properties as Record<string, unknown> : {};
-    if (Array.isArray(rule.required)) for (const key of rule.required) if (typeof key === "string" && !(key in obj)) return "Missing required argument " + path + "." + key;
+    if (typeof rule.minProperties === "number" && Object.keys(obj).length < rule.minProperties) return "Too few object properties at " + path;\n    if (typeof rule.maxProperties === "number" && Object.keys(obj).length > rule.maxProperties) return "Too many object properties at " + path;\n    if (Array.isArray(rule.required)) for (const key of rule.required) if (typeof key === "string" && !(key in obj)) return "Missing required argument " + path + "." + key;
     for (const [key, item] of Object.entries(obj)) {
       if (props[key]) { const issue = validateJsonSchema(item, props[key], path + "." + key); if (issue) return issue; }
-      else if (rule.additionalProperties === false) return "Unexpected argument " + path + "." + key;
+      else if (rule.additionalProperties === false) return "Unexpected argument " + path + "." + key;\n      else if (rule.additionalProperties && typeof rule.additionalProperties === "object") { const issue = validateJsonSchema(item, rule.additionalProperties, path + "." + key); if (issue) return issue; }
     }
     return undefined;
   }
   if (rule.type === "array") { if (!Array.isArray(value)) return "Expected array at " + path; if (rule.items) for (let i=0;i<value.length;i++) { const issue=validateJsonSchema(value[i],rule.items,path+"["+i+"]"); if(issue)return issue; } return undefined; }
-  if (rule.type === "string" && typeof value !== "string") return "Expected string at " + path;
+  if (rule.type === "string" && typeof value !== "string") return "Expected string at " + path;\n  if (rule.type === "string" && typeof value === "string" && typeof rule.minLength === "number" && value.length < rule.minLength) return "String too short at " + path;\n  if (rule.type === "string" && typeof value === "string" && typeof rule.maxLength === "number" && value.length > rule.maxLength) return "String too long at " + path;
   if (rule.type === "boolean" && typeof value !== "boolean") return "Expected boolean at " + path;
   if (rule.type === "integer" && !Number.isInteger(value)) return "Expected integer at " + path;
-  if (rule.type === "number" && (typeof value !== "number" || !Number.isFinite(value))) return "Expected number at " + path;
+  if (rule.type === "number" && (typeof value !== "number" || !Number.isFinite(value))) return "Expected number at " + path;\n  if ((rule.type === "number" || rule.type === "integer") && typeof value === "number" && typeof rule.minimum === "number" && value < rule.minimum) return "Number below minimum at " + path;\n  if ((rule.type === "number" || rule.type === "integer") && typeof value === "number" && typeof rule.maximum === "number" && value > rule.maximum) return "Number above maximum at " + path;
   return undefined;
 }
 export class MobileMcpError extends Error {
