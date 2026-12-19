@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
+import { request as httpRequest } from "node:http";
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBridgeServer } from "./bridge-agent.js";
@@ -159,22 +160,24 @@ describe("Bridge HTTP integration", () => {
       confirmOperation: async () => true,
       appendAuditRecord: auditWriter
     });
-    const controller = new AbortController();
-    const request = fetch(`${baseUrl}/v1/tools/call`, {
+    const clientRequest = httpRequest(new URL("/v1/tools/call", baseUrl), {
       method: "POST",
-      headers: authHeaders({ "content-type": "application/json" }),
-      body: JSON.stringify({
-        id: "request-0005",
-        editor: "rustudio",
-        tool: "create_part",
-        arguments: { name: "MustNotBeCreated" }
-      }),
-      signal: controller.signal
+      headers: authHeaders({ "content-type": "application/json" })
     });
+    clientRequest.on("error", () => undefined);
+    clientRequest.end(JSON.stringify({
+      id: "request-0005",
+      editor: "rustudio",
+      tool: "create_part",
+      arguments: { name: "MustNotBeCreated" }
+    }));
 
     await auditStarted;
-    controller.abort();
-    await expect(request).rejects.toMatchObject({ name: "AbortError" });
+    clientRequest.destroy();
+    await new Promise<void>(resolve => clientRequest.once("close", resolve));
+    // Give the server's socket-close event a turn to abort the operation before
+    // the deliberately blocked audit writer is released.
+    await new Promise(resolve => setTimeout(resolve, 25));
     releaseAudit();
     await vi.waitFor(() => expect(outcomes).toContain("client-disconnected-before-dispatch"));
     expect(adapter.call).not.toHaveBeenCalled();
