@@ -120,7 +120,12 @@ export class RustudioAdapter {
       try {
         const session = await client.callTool({ name: "session_info", arguments: {} });
         if (!session.isError) toolGroups = parseSessionGroups(session.content);
-      } catch { /* group status remains unknown; tool calls still surface editor errors */ }
+      } catch {
+        // A transport exception means the session is no longer trustworthy.
+        // Do not report stale capabilities or leave a dead client installed.
+        await this.discardConnection(client);
+        return { editor: "rustudio", version: "unknown", connected: false, tools: [] };
+      }
       return {
         editor: "rustudio", version: "detected", connected: true, platform: "unknown",
         tools: toolGroups ? filterRustudioToolsByGroups(supported, toolGroups) : supported,
