@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createScriptWithRollback, filterRustudioToolsByGroups, mapGetObjectsArguments, RUSTUDIO_TOOL_MAP } from "./rustudio-adapter.js";
+import { createScriptWithRollback, filterRustudioToolsByGroups, mapGetObjectsArguments, mapModifyLightingArguments, RUSTUDIO_TOOL_MAP } from "./rustudio-adapter.js";
 
 describe("Rustudio MCP compatibility map", () => {
   it("maps the eleven StudioLink operations to Rustudio's documented MCP tools", () => {
@@ -81,6 +81,15 @@ describe("get_objects pagination mapping", () => {
   it("uses the DataModel root when no path is supplied", () => {
     expect(mapGetObjectsArguments({ depth: 4, limit: 200, offset: 0 })).toEqual({
       path: "game", depth: 4, limit: 200, offset: 0
+    });
+  });
+});
+
+
+describe("modify_lighting argument mapping", () => {
+  it("targets the Lighting service from the DataModel root", () => {
+    expect(mapModifyLightingArguments({ Brightness: 2 })).toEqual({
+      path: "game.Lighting", properties: { Brightness: 2 }
     });
   });
 });
