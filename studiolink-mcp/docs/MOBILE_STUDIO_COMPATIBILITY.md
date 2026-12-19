@@ -102,3 +102,24 @@ These observations are based on client code. They do not prove the APK server cu
 ## Current decision
 
 StudioLink correctly continues to report Mobile Studio as disconnected and not integrated. The supplied plugin/catalogue is sufficient to design a separate adapter, but not to claim a working connection or to safely implement the queue client. Do not reuse Rustudio's MCP transport for this protocol.
+
+
+## APK inspection update (2026-12-18)
+
+The uploaded `mobilestudio_ver2-0(2).apk` (34,368,663 bytes) was inspected as an APK archive. Its DEX bytecode contains an app-native implementation named `com.exampletest.mobilestudiotest.ai.McpServer` and a `StudioTools` implementation. This is separate from the ZeroScript plugin's `/pair`, `/poll`, and `/result` protocol described above.
+
+### What the APK evidence confirms
+
+- The app contains a native MCP server that uses Java `ServerSocket` / `Socket`.
+- The server exposes an HTTP path string `/mcp`, and contains MCP method names `tools/list` and `tools/call`.
+- DEX strings include a loopback URL pattern restricted to `localhost` or `127.0.0.1`, plus a Wi-Fi connection option described as allowing devices to connect using a token.
+- The app has an MCP server start/stop lifecycle and dynamically selected port references (`DEFAULT_PORT`, `wantPort`, `getLocalPort`, `getPort`).
+- DEX strings also identify a local server implementation and source labels `McpServer.kt` and `StudioTools.kt`.
+
+### What remains unverified
+
+This archive-level inspection does not recover the full Kotlin method bodies or establish the exact port, bind address for every mode, authentication header/query format, MCP protocol version, session lifecycle, supported tool schemas, or whether Wi-Fi mode is enabled by default. No request has been sent to the user's app, and no live connection has been tested.
+
+### Architecture decision
+
+Treat the APK's native MCP endpoint as a potentially direct Mobile Studio integration path. Before writing a transport, extract/decompile the `McpServer` and `StudioTools` classes (or obtain their source) and verify the runtime settings and exact wire contract. Do not conflate this native `/mcp` endpoint with the separate ZeroScript plugin bridge. Keep remote/LAN access disabled unless token handling, network binding, and transport security are verified.
