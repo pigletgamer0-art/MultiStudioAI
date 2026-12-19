@@ -47,6 +47,23 @@ describe("createScriptWithRollback", () => {
     });
   });
 
+
+  it("normalizes a bare script name to ServerScriptService for source and rollback", async () => {
+    const invoke = vi.fn(async (name: string) => {
+      if (name === "set_source") throw new Error("source rejected");
+      return { content: [], isError: false };
+    });
+    await expect(createScriptWithRollback(
+      "QuickScript", "Script", "print('test')", true, invoke
+    )).rejects.toThrow(/newly created instance was removed/);
+    expect(invoke).toHaveBeenNthCalledWith(2, "set_source", {
+      path: "ServerScriptService.QuickScript", source: "print('test')"
+    });
+    expect(invoke).toHaveBeenNthCalledWith(3, "delete_instances", {
+      paths: ["ServerScriptService.QuickScript"]
+    });
+  });
+
   it("reports when rollback is unavailable instead of claiming cleanup", async () => {
     const invoke = vi.fn(async (name: string) => {
       if (name === "set_source") throw new Error("source rejected");
