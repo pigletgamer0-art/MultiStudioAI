@@ -221,23 +221,30 @@ export function createBridgeServer(options: BridgeServerOptions): Server {
         }
 
         if (res.destroyed || res.writableEnded) return;
+        let dispatchStarted = false;
         const data = await dispatchWithRequiredAudit(
           ReadOnlyTools.has(parsedTool),
           () => auditRequired({
             requestId, editor, tool: parsedTool, outcome: "approved-dispatch",
             durationMs: now() - startedAt
           }),
-          () => options.rustudio.call(parsedTool, validated as Record<string, unknown>, operationController.signal)
+          () => {
+            if (operationController.signal.aborted || res.destroyed || res.writableEnded) {
+              throw new Error("HTTP client disconnected before editor dispatch.");
+            }
+            dispatchStarted = true;
+            return options.rustudio.call(parsedTool, validated as Record<string, unknown>, operationController.signal);
+          }
         );
         if (operationController.signal.aborted) {
-          await audit({ requestId, editor, tool, outcome: "client-disconnected-unknown", durationMs: now() - startedAt });
+          await audit({ requestId, editor, tool, outcome: dispatchStarted ? "client-disconnected-unknown" : "client-disconnected-before-dispatch", durationMs: now() - startedAt });
           return;
         }
         await audit({ requestId, editor, tool, outcome: "success", durationMs: now() - startedAt });
         return send(res, 200, { id: requestId, ok: true, data, completedAt: new Date(now()).toISOString() });
       } catch (error) {
         if (operationController.signal.aborted) {
-          await audit({ requestId, editor, tool, outcome: "client-disconnected-unknown", durationMs: now() - startedAt });
+          await audit({ requestId, editor, tool, outcome: "client-disconnected-before-dispatch", durationMs: now() - startedAt });
           return;
         }
         const message = error instanceof Error ? error.message : "Unknown adapter error";
