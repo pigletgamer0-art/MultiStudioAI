@@ -19,7 +19,7 @@ function makeAdapter() {
   };
   return {
     capabilities: vi.fn(async () => capabilities),
-    call: vi.fn(async (_tool: ToolName, _args: Record<string, unknown>) => ({ called: true })),
+    call: vi.fn(async (_tool: ToolName, _args: Record<string, unknown>, _signal?: AbortSignal) => ({ called: true })),
     connect: vi.fn(async () => undefined),
     close: vi.fn(async () => undefined)
   };
@@ -107,6 +107,37 @@ describe("Bridge HTTP integration", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ id: readRequest.id, ok: true, data: { called: true } });
     expect(adapter.call).toHaveBeenCalledWith("get_project", { editor: "rustudio" });
+  });
+
+  it("aborts editor work when the HTTP caller disconnects and audits the outcome as unknown", async () => {
+    let finishDispatch!: () => void;
+    const dispatchGate = new Promise<void>(resolve => { finishDispatch = resolve; });
+    const adapter = makeAdapter();
+    let operationSignal: AbortSignal | undefined;
+    adapter.call.mockImplementation(async (_tool, _args, signal) => {
+      operationSignal = signal;
+      await dispatchGate;
+      return { called: true };
+    });
+    await startServer({ rustudio: adapter });
+
+    const controller = new AbortController();
+    const request = fetch(`${baseUrl}/v1/tools/call`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify(readRequest),
+      signal: controller.signal
+    });
+    await vi.waitFor(() => expect(adapter.call).toHaveBeenCalledOnce());
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ name: "AbortError" });
+    await vi.waitFor(() => expect(operationSignal?.aborted).toBe(true));
+
+    finishDispatch();
+    await vi.waitFor(async () => {
+      const records = await readFile(join(auditDirectory, "audit.jsonl"), "utf8");
+      expect(records).toContain("client-disconnected-unknown");
+    });
   });
 
   it("rejects Mobile Studio calls while its adapter is disconnected", async () => {
