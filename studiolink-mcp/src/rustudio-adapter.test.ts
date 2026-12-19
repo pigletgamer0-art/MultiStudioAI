@@ -208,7 +208,7 @@ describe("RustudioAdapter connection recovery", () => {
     const result = await adapter.call("get_errors", {});
 
     expect(createClient).toHaveBeenCalledTimes(2);
-    expect(secondCall).toHaveBeenCalledWith({ name: "read_output", arguments: { levels: ["error"], limit: 50 } });
+    expect(secondCall).toHaveBeenCalledWith({ name: "read_output", arguments: { levels: ["error"], limit: 50 } }, { timeout: 30_000 });
     expect(result).toEqual([{ type: "text", text: "recovered" }]);
     await adapter.close();
   });
