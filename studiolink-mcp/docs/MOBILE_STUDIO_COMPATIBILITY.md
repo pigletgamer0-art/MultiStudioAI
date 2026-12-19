@@ -58,6 +58,22 @@ These operations do not match StudioLink's current eleven normalized operations 
 
 The use of `execute_luau` for structured edits would require a dedicated, escaped Luau code generator, strict validation, and explicit user approval. It must not be implemented by interpolating untrusted strings into executable source.
 
+## Plugin wire format confirmed from the supplied Lua source
+
+The plugin source makes the client-side wire format more precise:
+
+- Pairing: `GET /pair?code=<six digits>`; it polls every 2 seconds for up to 150 attempts and accepts a JSON object with a non-empty `token`.
+- Polling: `GET /poll?token=<url-encoded token>&info=<url-encoded JSON>`. The observed `info` JSON currently contains `{ "place": "<game.Name>" }`.
+- A poll response is expected to be JSON. If it contains `job`, the plugin dispatches that job asynchronously.
+- Job shape consumed by the plugin: `{ "id": <identifier>, "op": <tool name>, "args": <tool arguments> }`.
+- Result: `POST /result?token=<url-encoded token>` with JSON `{ "id": id, "ok": boolean, "text": string-or-null, "error": string-or-null }`.
+- Successful and failed output strings are truncated by the plugin to 60,000 characters.
+- The polling loop waits approximately 50 ms between successful iterations; connection failures use exponential backoff up to 10 seconds.
+- A 401 response causes the plugin to clear its saved token and restart pairing.
+- The plugin stores the token in `plugin:SetSetting("zs_token", token)`.
+
+Important boundary: these are the requests the plugin sends and the response fields it consumes. They do **not** establish the app server's job-submission API, queue behavior, token issuance implementation, or whether these paths are exposed to another local process. Those still require APK/server-source inspection or a controlled live test.
+
 ## Blocking unknowns
 
 Before implementing a production adapter, obtain and verify:
