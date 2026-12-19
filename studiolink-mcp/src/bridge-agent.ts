@@ -86,22 +86,23 @@ const server = createServer(async (req, res) => {
       if (typeof body.id !== "string" || !/^[a-zA-Z0-9-]{8,64}$/.test(body.id)) return send(res, 400, { code: "INVALID_REQUEST_ID", error: "id must be an 8-64 character request identifier." });
       requestId = body.id;
       editor = EditorIdSchema.parse(body.editor);
-      tool = ToolNameSchema.parse(body.tool);
+      const parsedTool = ToolNameSchema.parse(body.tool);
+      tool = parsedTool;
       if (!body.arguments || typeof body.arguments !== "object" || Array.isArray(body.arguments)) return send(res, 400, { code: "INVALID_ARGUMENTS", error: "arguments must be an object." });
-      const validated = ToolSchemas[tool].parse({ ...body.arguments, editor });
+      const validated = ToolSchemas[parsedTool].parse({ ...body.arguments, editor });
       if (editor !== "rustudio") {
         await audit({ requestId, editor, tool, outcome: "rejected", code: "EDITOR_DISCONNECTED", durationMs: Date.now() - startedAt });
         return send(res, 409, { id: requestId, ok: false, error: { code: "EDITOR_DISCONNECTED", message: "Mobile Studio Adapter is not implemented or connected.", retryable: false }, completedAt: new Date().toISOString() });
       }
-      if (!ReadOnlyTools.has(tool) && !(await confirmOperation(tool, validated as Record<string, unknown>))) {
+      if (!ReadOnlyTools.has(parsedTool) && !(await confirmOperation(parsedTool, validated as Record<string, unknown>))) {
         await audit({ requestId, editor, tool, outcome: "denied", code: "USER_DENIED", durationMs: Date.now() - startedAt });
         return send(res, 403, { id: requestId, ok: false, error: { code: "USER_DENIED", message: "La operación no fue aprobada en la terminal local.", retryable: false }, completedAt: new Date().toISOString() });
       }
       if (res.destroyed) return;
       const data = await dispatchWithRequiredAudit(
         ReadOnlyTools.has(tool),
-        () => auditRequired({ requestId, editor, tool, outcome: "approved-dispatch", durationMs: Date.now() - startedAt }),
-        () => rustudio.call(tool, validated as Record<string, unknown>)
+        () => auditRequired({ requestId, editor, tool: parsedTool, outcome: "approved-dispatch", durationMs: Date.now() - startedAt }),
+        () => rustudio.call(parsedTool, validated as Record<string, unknown>)
       );
       await audit({ requestId, editor, tool, outcome: "success", durationMs: Date.now() - startedAt });
       return send(res, 200, { id: requestId, ok: true, data, completedAt: new Date().toISOString() });
