@@ -180,6 +180,34 @@ describe("Bridge HTTP integration", () => {
     expect(adapter.call).toHaveBeenCalledOnce();
   });
 
+  it("rejects an in-flight duplicate request id while the first dispatch is pending", async () => {
+    let releaseDispatch!: () => void;
+    const dispatchGate = new Promise<void>(resolve => { releaseDispatch = resolve; });
+    const adapter = makeAdapter();
+    adapter.call.mockImplementation(async () => {
+      await dispatchGate;
+      return { called: true };
+    });
+    await startServer({ rustudio: adapter });
+
+    const firstPromise = postTool(readRequest);
+    for (let attempt = 0; attempt < 20 && adapter.call.mock.calls.length === 0; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    expect(adapter.call).toHaveBeenCalledOnce();
+
+    const duplicate = await postTool(readRequest);
+    expect(duplicate.status).toBe(409);
+    await expect(duplicate.json()).resolves.toMatchObject({
+      error: { code: "REQUEST_REPLAY", retryable: false }
+    });
+
+    releaseDispatch();
+    const first = await firstPromise;
+    expect(first.status).toBe(200);
+    expect(adapter.call).toHaveBeenCalledOnce();
+  });
+
   it("expires replay-protection entries after ten minutes", async () => {
     let clock = 1_800_000_000_000;
     const { adapter } = await startServer({ now: () => clock });
@@ -203,7 +231,6 @@ describe("Bridge HTTP integration", () => {
       code: "EDITOR_UNAVAILABLE",
       error: "Rustudio capabilities are temporarily unavailable."
     });
-    expect(await response.text().catch(() => "")).toBe("");
   });
 
 });
