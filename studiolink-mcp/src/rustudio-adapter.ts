@@ -120,8 +120,34 @@ export class RustudioAdapter {
         ...(toolGroups ? { toolGroups, groupsKnown: true } : { groupsKnown: false })
       };
     } catch {
-      this.connected = false;
+      await this.discardConnection(this.client);
       return { editor: "rustudio", version: "unknown", connected: false, tools: [] };
+    }
+  }
+
+  private async discardConnection(client: Client | undefined): Promise<void> {
+    if (!client) return;
+    if (this.client === client) {
+      this.client = undefined;
+      this.connected = false;
+    }
+    try {
+      await client.close();
+    } catch {
+      // A failed transport may already be closed; the next operation reconnects.
+    }
+  }
+
+  private async callMcpTool(
+    client: Client,
+    name: string,
+    arguments_: Record<string, unknown>
+  ): Promise<Awaited<ReturnType<Client["callTool"]>>> {
+    try {
+      return await client.callTool({ name, arguments: arguments_ });
+    } catch (error) {
+      await this.discardConnection(client);
+      throw error;
     }
   }
 
@@ -130,7 +156,13 @@ export class RustudioAdapter {
     if (!this.client) throw new Error("Rustudio MCP connection is not ready.");
     const client = this.client;
     if (tool === "create_script") {
-      const { tools } = await client.listTools();
+      let tools: Awaited<ReturnType<Client["listTools"]>>["tools"];
+      try {
+        ({ tools } = await client.listTools());
+      } catch (error) {
+        await this.discardConnection(client);
+        throw error;
+      }
       const available = new Set(tools.map(item => item.name));
       return createScriptWithRollback(
         String(args.path),
@@ -138,7 +170,7 @@ export class RustudioAdapter {
         args.source,
         available.has("delete_instances"),
         async (name, arguments_) => {
-          const result = await client.callTool({ name, arguments: arguments_ });
+          const result = await this.callMcpTool(client, name, arguments_);
           return { ...(result.isError === undefined ? {} : { isError: result.isError }), content: result.content };
         }
       );
@@ -147,7 +179,7 @@ export class RustudioAdapter {
     const calls = mapped.calls ?? [{ name: RUSTUDIO_TOOL_MAP[tool][0]!, arguments: mapped.arguments }];
     const results: unknown[] = [];
     for (const call of calls) {
-      const result = await client.callTool({ name: call.name, arguments: call.arguments });
+      const result = await this.callMcpTool(client, call.name, call.arguments);
       if (result.isError) throw new Error(result.content.map(item => "text" in item ? item.text : "").join("\n") || `Rustudio tool ${call.name} failed`);
       results.push(...result.content);
     }
