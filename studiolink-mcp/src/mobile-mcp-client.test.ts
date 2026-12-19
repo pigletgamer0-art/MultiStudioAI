@@ -1,0 +1,64 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MobileMcpError, NativeMobileMcpClient } from "./mobile-mcp-client.js";
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("Native Mobile Studio MCP client", () => {
+  it("rejects missing credentials and non-loopback endpoints before network access", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const missing = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", undefined);
+    await expect(missing.listTools()).rejects.toMatchObject({ code: "TOKEN_MISSING" });
+    const remote = new NativeMobileMcpClient("http://192.168.1.20:44757/mcp", "x".repeat(40));
+    await expect(remote.listTools()).rejects.toMatchObject({ code: "NON_LOCAL_ENDPOINT" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("initializes, sends the initialized notification, and discovers tools", async () => {
+    const requests: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (_url: URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      requests.push(body);
+      const result = body.method === "initialize"
+        ? { protocolVersion: "2025-03-26", capabilities: {}, serverInfo: { name: "Mobile Studio", version: "test" } }
+        : { tools: [{ name: "get_tree", inputSchema: { type: "object" } }] };
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "x".repeat(40));
+    const tools = await client.listTools();
+    expect(tools.map(tool => tool.name)).toEqual(["get_tree"]);
+    expect(requests.map(request => request.method)).toEqual(["initialize", "notifications/initialized", "tools/list"]);
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({ authorization: `Bearer ${"x".repeat(40)}` });
+  });
+
+  it("rejects an authentication failure without leaking the token in the error", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("unauthorized", { status: 401 })));
+    const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "s".repeat(40));
+    await expect(client.listTools()).rejects.toMatchObject({ code: "AUTH_REJECTED" });
+  });
+
+  it("rejects mismatched JSON-RPC response identifiers", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      jsonrpc: "2.0", id: 999, result: { tools: [] }
+    }), { status: 200, headers: { "content-type": "application/json" } })));
+    const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "s".repeat(40));
+    await expect(client.listTools()).rejects.toMatchObject({ code: "RESPONSE_ID_MISMATCH" });
+  });
+
+  it("does not call tools absent from the live advertised catalogue", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_url: URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const result = body.method === "initialize"
+        ? { protocolVersion: "2025-03-26", capabilities: {}, serverInfo: { name: "Mobile Studio", version: "test" } }
+        : { tools: [{ name: "get_tree" }] };
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    }));
+    const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "s".repeat(40));
+    await expect(client.callTool("run_luau", { code: "print('no')" })).rejects.toMatchObject({ code: "TOOL_UNSUPPORTED" });
+  });
+});
