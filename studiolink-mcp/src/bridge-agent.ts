@@ -242,7 +242,7 @@ export function createBridgeServer(options: BridgeServerOptions): Server {
             durationMs: now() - startedAt
           }),
           () => {
-            if (operationController.signal.aborted || res.destroyed || res.writableEnded) {
+            if (operationController.signal.aborted || req.socket.destroyed || res.destroyed || res.writableEnded) {
               throw new Error("HTTP client disconnected before editor dispatch.");
             }
             dispatchStarted = true;
