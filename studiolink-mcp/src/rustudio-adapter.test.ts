@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createScriptWithRollback, filterRustudioToolsByGroups, mapGetObjectsArguments, mapModifyLightingArguments, RUSTUDIO_TOOL_MAP } from "./rustudio-adapter.js";
+import { createScriptWithRollback, filterRustudioToolsByGroups, mapGetObjectsArguments, mapModifyLightingArguments, RUSTUDIO_TOOL_MAP, RustudioAdapter } from "./rustudio-adapter.js";
+import type { Client } from "@modelcontextprotocol/client";
 
 describe("Rustudio MCP compatibility map", () => {
   it("maps the eleven StudioLink operations to Rustudio's documented MCP tools", () => {
@@ -108,5 +109,29 @@ describe("modify_lighting argument mapping", () => {
     expect(mapModifyLightingArguments({ Brightness: 2 })).toEqual({
       path: "game.Lighting", properties: { Brightness: 2 }
     });
+  });
+});
+
+
+describe("RustudioAdapter connection recovery", () => {
+  it("discards a failed MCP session and reconnects on the next operation", async () => {
+    const firstCall = vi.fn().mockRejectedValueOnce(new Error("transport disconnected"));
+    const secondCall = vi.fn().mockResolvedValue({ content: [{ type: "text", text: "recovered" }] });
+    const makeClient = (callTool: typeof firstCall) => ({
+      connect: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+      callTool
+    }) as unknown as Client;
+    const clients = [makeClient(firstCall), makeClient(secondCall)];
+    const createClient = vi.fn(() => clients.shift()!);
+    const adapter = new RustudioAdapter(createClient);
+
+    await expect(adapter.call("get_errors", {})).rejects.toThrow("transport disconnected");
+    const result = await adapter.call("get_errors", {});
+
+    expect(createClient).toHaveBeenCalledTimes(2);
+    expect(secondCall).toHaveBeenCalledWith({ name: "read_output", arguments: { levels: ["error"], limit: 50 } });
+    expect(result).toEqual([{ type: "text", text: "recovered" }]);
+    await adapter.close();
   });
 });
