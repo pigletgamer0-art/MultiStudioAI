@@ -61,4 +61,28 @@ describe("Native Mobile Studio MCP client", () => {
     const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "s".repeat(40));
     await expect(client.callTool("run_luau", { code: "print('no')" })).rejects.toMatchObject({ code: "TOOL_UNSUPPORTED" });
   });
+  it("rejects malformed JSON-RPC envelopes and missing results", async () => {
+    const responses = [
+      { jsonrpc: "1.0", id: 1, result: { tools: [] } },
+      { jsonrpc: "2.0", id: 1 },
+      { jsonrpc: "2.0", id: 1, error: { code: "bad", message: 42 } }
+    ];
+    for (const payload of responses) {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(payload), {
+        status: 200, headers: { "content-type": "application/json" }
+      })));
+      const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "s".repeat(40));
+      await expect(client.listTools()).rejects.toBeInstanceOf(MobileMcpError);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("rejects invalid JSON response bodies", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{not-json", {
+      status: 200, headers: { "content-type": "application/json" }
+    })));
+    const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "s".repeat(40));
+    await expect(client.listTools()).rejects.toMatchObject({ code: "INVALID_JSON_RESPONSE" });
+  });
+
 });
