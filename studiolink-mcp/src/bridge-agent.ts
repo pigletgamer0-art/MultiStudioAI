@@ -166,6 +166,7 @@ export function createBridgeServer(options: BridgeServerOptions): Server {
       req.once("close", () => {
         if (!req.complete) abortForDisconnect();
       });
+      req.socket.once("close", abortForDisconnect);
       res.once("close", () => {
         if (!res.writableEnded) abortForDisconnect();
       });
