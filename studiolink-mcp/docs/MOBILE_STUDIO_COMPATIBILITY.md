@@ -1,0 +1,75 @@
+# Mobile Studio compatibility assessment
+
+## Evidence inspected
+
+This assessment is based on the user's previously supplied Mobile Studio / ZeroScript package in the ChatGPT file library:
+
+- `ZeroScriptMobile.lua` and its packaged `.rbxmx` plugin.
+- `tools.json`, the tool catalogue shipped with that package.
+- `LEEME.txt`, which describes the package's expected app/plugin pairing.
+
+This is evidence for the ZeroScript Mobile integration path. It is **not** evidence that every Mobile Studio build exposes the same API.
+
+## Observed transport contract
+
+The plugin source establishes the following client-side behavior:
+
+- HTTP base URL defaults to `http://127.0.0.1:17614`.
+- Pairing polls `GET /pair?code=<six-digit-code>` and expects a JSON response containing a non-empty `token`.
+- Once paired, the plugin polls `GET /poll?token=<token>&info=<url-encoded-json>`.
+- The plugin submits completed work through the `/result` route. The exact server-side validation, queue semantics, and response guarantees are not available in the supplied package.
+- The token is persisted through the plugin setting `zs_token`.
+- The plugin uses Roblox `HttpService` and Lua 5.2-compatible syntax.
+
+The supplied README states that the app must provide the local service on the same device/environment. The plugin alone does not create that HTTP server.
+
+## Observed tool catalogue
+
+The supplied `tools.json` advertises these eight app-side operations:
+
+| Tool | Purpose | Inputs observed |
+|---|---|---|
+| `get_studio_state` | Place, DataModel, selection and play state | none |
+| `execute_luau` | Execute Lua in plugin context | `code` |
+| `search_game_tree` | Search/print instance tree | `path`, `max_depth`, `class_name`, `name`, `limit` |
+| `inspect_instance` | Inspect one instance | `path` |
+| `script_read` | Read script source | `path`, `start_line`, `end_line` |
+| `script_grep` | Search script source text | `pattern`, `path`, `case_sensitive` |
+| `multi_edit` | Apply script edits | `edits` |
+| `get_console_output` | Read captured console output | `limit` |
+
+These operations do not match StudioLink's current eleven normalized operations one-to-one. In particular, the Mobile package has general `execute_luau` and `multi_edit` capabilities, while StudioLink currently exposes narrower typed operations.
+
+## Compatibility mapping proposal (not implemented)
+
+| StudioLink operation | Mobile operation | Status |
+|---|---|---|
+| `get_project` | `get_studio_state` | Candidate mapping |
+| `get_objects` | `search_game_tree` | Candidate mapping; semantics differ |
+| `edit_script` | `multi_edit` | Candidate mapping; needs strict path/source validation |
+| `get_errors` | `get_console_output` | Candidate mapping; console is broader than errors |
+| `create_part` | `execute_luau` | Possible only through generated Luau; not implemented |
+| `create_script` | `execute_luau` | Possible only through generated Luau; not implemented |
+| `create_model` | `execute_luau` | Possible only through generated Luau; not implemented |
+| `modify_lighting` | `execute_luau` | Possible only through generated Luau; not implemented |
+| `create_gui` | `execute_luau` | Possible only through generated Luau; not implemented |
+| `run_project` | No confirmed equivalent in catalogue | Unsupported pending evidence |
+| `get_screenshot` | No confirmed equivalent in catalogue | Unsupported pending evidence |
+
+The use of `execute_luau` for structured edits would require a dedicated, escaped Luau code generator, strict validation, and explicit user approval. It must not be implemented by interpolating untrusted strings into executable source.
+
+## Blocking unknowns
+
+Before implementing a production adapter, obtain and verify:
+
+1. The APK's actual server implementation for port `17614`, including `/pair`, `/poll`, and `/result` request/response schemas.
+2. Whether the app binds only to loopback and how StudioLink can reach it on-device.
+3. Job acknowledgement, timeout, retry, duplicate-delivery, and cancellation semantics.
+4. Authentication/token lifetime, pairing-code expiry, and whether tokens can be revoked.
+5. The exact payload envelope for every one of the eight tools.
+6. Whether screenshot capture and play/stop controls exist outside the supplied catalogue.
+7. A real pairing and read-only end-to-end test against the target APK and Mobile Studio version.
+
+## Current decision
+
+StudioLink correctly continues to report Mobile Studio as disconnected and not integrated. The supplied plugin/catalogue is sufficient to design a separate adapter, but not to claim a working connection or to safely implement the queue client. Do not reuse Rustudio's MCP transport for this protocol.
