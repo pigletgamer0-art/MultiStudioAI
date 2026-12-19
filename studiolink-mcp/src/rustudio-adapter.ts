@@ -3,6 +3,12 @@ import type { EditorCapabilities, ToolName } from "./contracts.js";
 
 export type RustudioToolInvoker = (name: string, args: Record<string, unknown>) => Promise<{ isError?: boolean; content: unknown[] }>;
 
+export function rustudioToolTimeoutMs(value = process.env.RUSTUDIO_MCP_TOOL_TIMEOUT_MS): number {
+  if (value === undefined || value.trim() === "") return 30_000;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 1_000 && parsed <= 300_000 ? parsed : 30_000;
+}
+
 export async function createScriptWithRollback(
   path: string,
   className: unknown,
@@ -178,7 +184,10 @@ export class RustudioAdapter {
     arguments_: Record<string, unknown>
   ): Promise<Awaited<ReturnType<Client["callTool"]>>> {
     try {
-      return await client.callTool({ name, arguments: arguments_ });
+      return await client.callTool(
+        { name, arguments: arguments_ },
+        { timeout: rustudioToolTimeoutMs() }
+      );
     } catch (error) {
       await this.discardConnection(client);
       throw error;
