@@ -108,11 +108,25 @@ export class NativeMobileMcpClient {
     if (this.initialized) return;
     if (this.initializing) return this.initializing;
     this.initializing = (async () => {
-      await this.rpc("initialize", {
+      const negotiated = await this.rpc<{
+        protocolVersion?: unknown;
+        capabilities?: unknown;
+        serverInfo?: { name?: unknown; version?: unknown };
+      }>("initialize", {
         protocolVersion: "2025-03-26",
         capabilities: {},
         clientInfo: { name: "studiolink-mobile-adapter", version: "0.1.0" }
       });
+      if (!negotiated || typeof negotiated !== "object" ||
+          negotiated.protocolVersion !== "2025-03-26" ||
+          !negotiated.capabilities || typeof negotiated.capabilities !== "object" ||
+          !negotiated.serverInfo || typeof negotiated.serverInfo.name !== "string" ||
+          typeof negotiated.serverInfo.version !== "string") {
+        throw new MobileMcpError(
+          "Mobile Studio no negoció una sesión MCP compatible; la versión y los metadatos del servidor no coinciden con el protocolo esperado.",
+          "INCOMPATIBLE_PROTOCOL"
+        );
+      }
       await this.rpc("notifications/initialized", undefined, true);
       this.initialized = true;
     })();
