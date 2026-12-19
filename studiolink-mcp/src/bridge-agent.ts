@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { appendAuditRecord } from "./audit-log.js";
+import { dispatchWithRequiredAudit } from "./write-dispatch.js";
 import { resolve } from "node:path";
 import { RustudioAdapter } from "./rustudio-adapter.js";
 import { confirmOperation } from "./approval.js";
@@ -97,10 +98,11 @@ const server = createServer(async (req, res) => {
         return send(res, 403, { id: requestId, ok: false, error: { code: "USER_DENIED", message: "La operación no fue aprobada en la terminal local.", retryable: false }, completedAt: new Date().toISOString() });
       }
       if (res.destroyed) return;
-      if (!ReadOnlyTools.has(tool)) {
-        await auditRequired({ requestId, editor, tool, outcome: "approved-dispatch", durationMs: Date.now() - startedAt });
-      }
-      const data = await rustudio.call(tool, validated as Record<string, unknown>);
+      const data = await dispatchWithRequiredAudit(
+        ReadOnlyTools.has(tool),
+        () => auditRequired({ requestId, editor, tool, outcome: "approved-dispatch", durationMs: Date.now() - startedAt }),
+        () => rustudio.call(tool, validated as Record<string, unknown>)
+      );
       await audit({ requestId, editor, tool, outcome: "success", durationMs: Date.now() - startedAt });
       return send(res, 200, { id: requestId, ok: true, data, completedAt: new Date().toISOString() });
     } catch (error) {
