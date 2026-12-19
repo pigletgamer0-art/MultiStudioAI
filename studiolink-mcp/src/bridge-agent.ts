@@ -40,6 +40,13 @@ async function audit(event: Record<string, unknown>): Promise<void> {
   try { await appendFile(AUDIT_PATH, JSON.stringify(record) + "\n", { mode: 0o600 }); }
   catch (error) { console.error("[StudioLink Audit] No se pudo escribir el registro:", error instanceof Error ? error.message : "unknown error"); }
 }
+
+// A write operation must never reach the editor unless its approval is durably
+// recorded first. Unlike the best-effort outcome log, this preflight is fail-closed.
+async function auditRequired(event: Record<string, unknown>): Promise<void> {
+  const record = { timestamp: new Date().toISOString(), ...event };
+  await appendFile(AUDIT_PATH, JSON.stringify(record) + "\\n", { mode: 0o600 });
+}
 function rateAllowed(client: string): boolean {
   const now = Date.now();
   const recent = (requestsByClient.get(client) ?? []).filter(timestamp => now - timestamp < 60_000);
@@ -92,6 +99,9 @@ const server = createServer(async (req, res) => {
         return send(res, 403, { id: requestId, ok: false, error: { code: "USER_DENIED", message: "La operación no fue aprobada en la terminal local.", retryable: false }, completedAt: new Date().toISOString() });
       }
       if (res.destroyed) return;
+      if (!ReadOnlyTools.has(tool)) {
+        await auditRequired({ requestId, editor, tool, outcome: "approved-dispatch", durationMs: Date.now() - startedAt });
+      }
       const data = await rustudio.call(tool, validated as Record<string, unknown>);
       await audit({ requestId, editor, tool, outcome: "success", durationMs: Date.now() - startedAt });
       return send(res, 200, { id: requestId, ok: true, data, completedAt: new Date().toISOString() });
