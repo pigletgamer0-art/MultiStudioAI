@@ -153,6 +153,10 @@ export function createBridgeServer(options: BridgeServerOptions): Server {
       }
     }
     if (req.method === "POST" && url.pathname === "/v1/tools/call") {
+      const operationController = new AbortController();
+      res.once("close", () => {
+        if (!res.writableEnded) operationController.abort(new Error("HTTP client disconnected."));
+      });
       if (!isJsonContentType(req.headers["content-type"])) {
         return send(res, 415, { code: "UNSUPPORTED_MEDIA_TYPE", error: "Content-Type must be application/json." });
       }
@@ -223,11 +227,19 @@ export function createBridgeServer(options: BridgeServerOptions): Server {
             requestId, editor, tool: parsedTool, outcome: "approved-dispatch",
             durationMs: now() - startedAt
           }),
-          () => options.rustudio.call(parsedTool, validated as Record<string, unknown>)
+          () => options.rustudio.call(parsedTool, validated as Record<string, unknown>, operationController.signal)
         );
+        if (operationController.signal.aborted) {
+          await audit({ requestId, editor, tool, outcome: "client-disconnected-unknown", durationMs: now() - startedAt });
+          return;
+        }
         await audit({ requestId, editor, tool, outcome: "success", durationMs: now() - startedAt });
         return send(res, 200, { id: requestId, ok: true, data, completedAt: new Date(now()).toISOString() });
       } catch (error) {
+        if (operationController.signal.aborted) {
+          await audit({ requestId, editor, tool, outcome: "client-disconnected-unknown", durationMs: now() - startedAt });
+          return;
+        }
         const message = error instanceof Error ? error.message : "Unknown adapter error";
         const validationError = error && typeof error === "object" && "issues" in error;
         const status = validationError || message.includes("valid JSON") ? 400 : message.includes("256 KiB") ? 413 : 502;
