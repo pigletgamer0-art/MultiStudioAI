@@ -24,6 +24,8 @@ export class MobileMcpError extends Error {
 export class NativeMobileMcpClient {
   private requestId = 0;
   private initialized = false;
+  private sessionId: string | undefined;
+  private negotiatedProtocolVersion: string | undefined;
   private initializing: Promise<void> | undefined;
 
   constructor(
@@ -58,7 +60,9 @@ export class NativeMobileMcpClient {
         headers: {
           authorization: `Bearer ${this.token}`,
           accept: "application/json",
-          "content-type": "application/json"
+          "content-type": "application/json",
+          ...(this.sessionId ? { "mcp-session-id": this.sessionId } : {}),
+          ...(this.negotiatedProtocolVersion ? { "mcp-protocol-version": this.negotiatedProtocolVersion } : {})
         },
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(this.timeoutMs)
@@ -72,6 +76,8 @@ export class NativeMobileMcpClient {
     if (!response.ok) {
       throw new MobileMcpError(`Mobile Studio respondió HTTP ${response.status}.`, "HTTP_ERROR", response.status >= 500 || response.status === 429);
     }
+    const receivedSessionId = response.headers.get("mcp-session-id");
+    if (receivedSessionId) this.sessionId = receivedSessionId;
     if (notification || response.status === 202 || response.status === 204) return undefined;
     const type = response.headers.get("content-type") ?? "";
     if (!type.includes("application/json")) {
@@ -127,6 +133,7 @@ export class NativeMobileMcpClient {
           "INCOMPATIBLE_PROTOCOL"
         );
       }
+      this.negotiatedProtocolVersion = negotiated.protocolVersion;
       await this.rpc("notifications/initialized", undefined, true);
       this.initialized = true;
     })();
@@ -152,5 +159,10 @@ export class NativeMobileMcpClient {
     return result?.structuredContent ?? result?.content ?? result;
   }
 
-  resetSession(): void { this.initialized = false; this.initializing = undefined; }
+  resetSession(): void {
+    this.initialized = false;
+    this.initializing = undefined;
+    this.sessionId = undefined;
+    this.negotiatedProtocolVersion = undefined;
+  }
 }
