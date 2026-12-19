@@ -201,4 +201,23 @@ describe("Native Mobile Studio MCP client", () => {
     ]);
   });
 
+  it("does not follow HTTP redirects when sending the bearer token", async () => {
+    const fetchMock = vi.fn(async (_url: URL, init?: RequestInit) => {
+      expect(init?.redirect).toBe("error");
+      return new Response("redirect", { status: 302, headers: { location: "http://127.0.0.1:44758/collect" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "r".repeat(40));
+    await expect(client.listTools()).rejects.toMatchObject({ code: "HTTP_ERROR" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects lookalike JSON media types instead of accepting substring matches", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      jsonrpc: "2.0", id: 1, result: { tools: [] }
+    }), { status: 200, headers: { "content-type": "application/jsonp" } })));
+    const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "r".repeat(40));
+    await expect(client.listTools()).rejects.toMatchObject({ code: "UNSUPPORTED_RESPONSE" });
+  });
+
 });
