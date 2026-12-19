@@ -78,6 +78,11 @@ Además, el Bridge solicita confirmación local para cada operación de escritur
 - `RUSTUDIO_MCP_URL`: endpoint MCP de Rustudio.
 - `RUSTUDIO_MCP_TOKEN`: token opcional configurado en Rustudio.
 
+## Compatibilidad de editores
+
+- [Evaluación Mobile Studio](docs/MOBILE_STUDIO_COMPATIBILITY.md): documenta el protocolo ZeroScript observado, el catálogo disponible y los bloqueos antes de implementar el adaptador.
+- [Compatibilidad Rustudio](docs/RUSTUDIO_COMPATIBILITY.md): matriz de mapeo y límites del adaptador.
+
 ## Compatibilidad Rustudio
 
 La matriz de mapeo y los límites de compatibilidad están en [docs/RUSTUDIO_COMPATIBILITY.md](docs/RUSTUDIO_COMPATIBILITY.md). Los nombres de herramientas se contrastaron con el repositorio oficial `rustudio-org/rustudio`; aún falta validar la comunicación contra una instancia en ejecución.
