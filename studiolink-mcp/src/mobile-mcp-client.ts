@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { isJsonContentType } from "./http-policy.js";
 
 export interface NativeMcpTool {
   name: string;
@@ -92,6 +92,7 @@ export class NativeMobileMcpClient {
     try {
       response = await fetch(url, {
         method: "POST",
+        redirect: "error",
         headers: {
           authorization: `Bearer ${this.token}`,
           accept: "application/json",
@@ -125,7 +126,7 @@ export class NativeMobileMcpClient {
     if (receivedSessionId) this.sessionId = receivedSessionId;
     if (notification || response.status === 202 || response.status === 204) return undefined;
     const type = response.headers.get("content-type") ?? "";
-    if (!type.includes("application/json")) {
+    if (!isJsonContentType(type)) {
       throw new MobileMcpError("La respuesta no es JSON; el transporte SSE aún no está habilitado porque el framing de la APK no se ha verificado.", "UNSUPPORTED_RESPONSE");
     }
     let body: unknown;
