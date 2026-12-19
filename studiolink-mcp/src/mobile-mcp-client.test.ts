@@ -108,6 +108,14 @@ describe("Native Mobile Studio MCP client", () => {
     await expect(client.callTool("bounded", { count: 2, mode: "safe" })).resolves.toEqual([{ type: "text", text: "ok" }]);
     expect(methods).toContain("tools/call");
   });
+  it("blocks write-capable Mobile Studio tools through the read-only API", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "s".repeat(40));
+    await expect(client.callReadOnlyTool("run_luau", { code: "print(1)" })).rejects.toMatchObject({ code: "READ_ONLY_TOOL_BLOCKED" });
+    await expect(client.callReadOnlyTool("set_script", { path: "Workspace.Script", source: "" })).rejects.toMatchObject({ code: "READ_ONLY_TOOL_BLOCKED" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
   it("rejects malformed JSON-RPC envelopes and missing results", async () => {
     const responses = [
       { jsonrpc: "1.0", id: 1, result: { tools: [] } },
