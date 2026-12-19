@@ -29,6 +29,10 @@ export async function createScriptWithRollback(
     if (sourceResult.isError) throw new Error("Rustudio rejected the script source.");
   } catch (error) {
     const cause = error instanceof Error ? error.message : "unknown source error";
+    const timeout = error instanceof Error && /timeout|timed out/i.test(`${error.name} ${error.message}`);
+    if (timeout) {
+      throw new Error(`The source assignment for "${resolvedPath}" timed out. Its final editor-side state is unknown; automatic rollback was skipped to avoid racing a request that may still be completing. Inspect the project tree before retrying. Cause: ${cause}`);
+    }
     if (!supportsDelete) {
       throw new Error(`Script instance "${resolvedPath}" was created, but assigning its source failed; automatic rollback is unavailable because Rustudio does not expose delete_instances. Cause: ${cause}`);
     }
