@@ -106,7 +106,7 @@ describe("Bridge HTTP integration", () => {
     const response = await postTool(readRequest);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ id: readRequest.id, ok: true, data: { called: true } });
-    expect(adapter.call).toHaveBeenCalledWith("get_project", { editor: "rustudio" });
+    expect(adapter.call).toHaveBeenCalledWith("get_project", { editor: "rustudio" }, expect.any(AbortSignal));
   });
 
   it("aborts editor work when the HTTP caller disconnects and audits the outcome as unknown", async () => {
