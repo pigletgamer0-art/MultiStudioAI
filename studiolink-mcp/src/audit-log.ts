@@ -17,7 +17,7 @@ export async function appendAuditRecord(path: string, event: AuditEvent): Promis
     // The creation mode is ignored for existing files; chmod the opened file
     // itself so the permission check does not depend on the path after open().
     await handle.chmod(0o600);
-    await handle.writeFile(JSON.stringify(record) + "\\n", "utf8");
+    await handle.writeFile(JSON.stringify(record) + "\n", "utf8");
   } finally {
     await handle.close();
   }
