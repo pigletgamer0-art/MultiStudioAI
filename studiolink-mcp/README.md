@@ -85,6 +85,7 @@ Además, el Bridge solicita confirmación local para cada operación de escritur
 - `RUSTUDIO_MCP_TOKEN`: token opcional configurado en Rustudio.
 - `RUSTUDIO_MCP_TOOL_TIMEOUT_MS`: límite por llamada de herramienta MCP en milisegundos; acepta 1.000-300.000 y usa 30.000 por defecto. Un timeout se informa como fallo y StudioLink no reintenta automáticamente operaciones de escritura.
 - Si la asignación de código de un script agota el tiempo de espera, el resultado en el editor se considera indeterminado: StudioLink no ejecuta rollback automático porque la solicitud original podría seguir completándose. Inspecciona el árbol del proyecto antes de volver a intentarlo.
+- Si el cliente HTTP cancela la solicitud o se desconecta durante una llamada, el Bridge propaga la cancelación mediante `AbortSignal` al cliente MCP. El registro marca el resultado como `client-disconnected-unknown`: una cancelación de transporte no demuestra que una escritura ya iniciada se haya revertido. Comprueba el estado del editor antes de repetir una operación de escritura.
 
 ## Compatibilidad de editores
 
