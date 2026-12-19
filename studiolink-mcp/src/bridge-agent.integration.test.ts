@@ -140,6 +140,45 @@ describe("Bridge HTTP integration", () => {
     });
   });
 
+  it("does not dispatch a write if the caller disconnects while approval audit is being persisted", async () => {
+    let releaseAudit!: () => void;
+    let markAuditStarted!: () => void;
+    const auditGate = new Promise<void>(resolve => { releaseAudit = resolve; });
+    const auditStarted = new Promise<void>(resolve => { markAuditStarted = resolve; });
+    const outcomes: string[] = [];
+    const auditWriter = vi.fn(async (_path: string, event: { outcome?: string }) => {
+      if (event.outcome === "approved-dispatch") {
+        markAuditStarted();
+        await auditGate;
+      } else if (event.outcome) {
+        outcomes.push(event.outcome);
+      }
+    });
+    const { adapter } = await startServer({
+      confirmOperation: async () => true,
+      appendAuditRecord: auditWriter
+    });
+    const controller = new AbortController();
+    const request = fetch(`${baseUrl}/v1/tools/call`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify({
+        id: "request-0005",
+        editor: "rustudio",
+        tool: "create_part",
+        arguments: { name: "MustNotBeCreated" }
+      }),
+      signal: controller.signal
+    });
+
+    await auditStarted;
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ name: "AbortError" });
+    releaseAudit();
+    await vi.waitFor(() => expect(outcomes).toContain("client-disconnected-before-dispatch"));
+    expect(adapter.call).not.toHaveBeenCalled();
+  });
+
   it("rejects Mobile Studio calls while its adapter is disconnected", async () => {
     const { adapter } = await startServer();
     const response = await postTool({ ...readRequest, editor: "mobile-studio" });
