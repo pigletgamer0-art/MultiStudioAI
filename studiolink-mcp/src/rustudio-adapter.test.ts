@@ -157,6 +157,31 @@ describe("RustudioAdapter connection recovery", () => {
     await adapter.close();
   });
 
+  it("waits for an active operation before closing the MCP client", async () => {
+    let finishCall!: (value: { content: { type: "text"; text: string }[] }) => void;
+    const callGate = new Promise<{ content: { type: "text"; text: string }[] }>(resolve => {
+      finishCall = resolve;
+    });
+    const client = {
+      connect: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+      callTool: vi.fn(() => callGate)
+    } as unknown as Client;
+    const adapter = new RustudioAdapter(() => client);
+
+    const operation = adapter.call("get_errors", {});
+    await vi.waitFor(() => expect(client.callTool).toHaveBeenCalledTimes(1));
+    const closing = adapter.close();
+
+    expect(client.close).not.toHaveBeenCalled();
+    await expect(adapter.call("get_errors", {})).rejects.toThrow(/shutting down/);
+
+    finishCall({ content: [{ type: "text", text: "completed" }] });
+    await expect(operation).resolves.toEqual([{ type: "text", text: "completed" }]);
+    await closing;
+    expect(client.close).toHaveBeenCalledTimes(1);
+  });
+
   it("discards a failed MCP session and reconnects on the next operation", async () => {
     const firstCall = vi.fn().mockRejectedValueOnce(new Error("transport disconnected"));
     const secondCall = vi.fn().mockResolvedValue({ content: [{ type: "text", text: "recovered" }] });
