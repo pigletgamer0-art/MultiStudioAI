@@ -14,6 +14,20 @@ describe("Native Mobile Studio MCP client", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("rejects endpoint URLs with embedded credentials, query strings, or alternate paths", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    for (const endpoint of [
+      "http://user:pass@127.0.0.1:44757/mcp",
+      "http://127.0.0.1:44757/mcp?token=secret",
+      "http://127.0.0.1:44757/other"
+    ]) {
+      const client = new NativeMobileMcpClient(endpoint, "x".repeat(40));
+      await expect(client.listTools()).rejects.toMatchObject({ code: "NON_LOCAL_ENDPOINT" });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("initializes, sends the initialized notification, and discovers tools", async () => {
     const requests: Array<Record<string, unknown>> = [];
     const requestHeaders: Headers[] = [];
