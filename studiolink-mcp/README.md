@@ -63,7 +63,8 @@ Además, el Bridge solicita confirmación local para cada operación de escritur
 - Valida editor, herramienta y argumentos otra vez en el propio Bridge.
 - Límite de cuerpo HTTP de 256 KiB y limitación de frecuencia (60 solicitudes/minuto por defecto).
 - Registro JSONL en `.studiolink-audit.jsonl` con hora, ID, editor, herramienta, resultado, código de error y duración. No almacena el código fuente ni argumentos completos.
-- El archivo de auditoría se crea con permisos restrictivos cuando el sistema operativo los respeta.
+- Antes de despachar una escritura, el evento de aprobación se escribe y se solicita sincronización del archivo (`sync`); si falla, la operación no se envía al editor.
+- El archivo de auditoría se abre en modo append, se fuerzan permisos `0600` incluso si ya existía y se sincroniza el registro antes del despacho. La garantía final de persistencia depende del sistema de archivos y del sistema operativo.
 - Cada escritura/playtest requiere confirmación local exacta `YES`; las ejecuciones no interactivas se deniegan.
 - No exponer el Bridge a Internet ni reenviar su puerto.
 
