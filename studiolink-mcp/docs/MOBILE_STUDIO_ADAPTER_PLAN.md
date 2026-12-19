@@ -81,3 +81,20 @@ Before implementation is considered production-ready, recover or verify from the
 - Use `tools/list` at runtime and validate the advertised schemas; the DEX names alone are not sufficient to publish tools as supported.
 
 The APK's native endpoint may allow StudioLink to call Mobile Studio directly. This remains a promising integration path, not yet a verified live connection.
+
+
+## Native client prototype implemented
+
+A guarded experimental client now exists at `src/mobile-mcp-client.ts`, with focused tests in `src/mobile-mcp-client.test.ts`.
+
+Implemented safeguards and behavior:
+
+- Requires a bearer token of at least 32 characters.
+- Allows HTTP only to loopback hosts; LAN/Wi-Fi endpoints are rejected until the APK's network security is reviewed.
+- Implements JSON-RPC `initialize`, `notifications/initialized`, `tools/list`, and `tools/call` request flows.
+- Validates JSON-RPC response IDs and rejects malformed tool catalogues.
+- Checks the live advertised tool catalogue before calling a tool.
+- Handles authentication rejection, HTTP failures, unsupported response framing, and timeouts with typed errors.
+- Does not log or include bearer tokens in error messages.
+
+This is an isolated transport prototype. It is intentionally not wired into the Bridge capability list yet: the exact APK method bodies, protocol version, HTTP response framing, port selection, and live tool schemas remain unverified. The current implementation assumes standard Streamable HTTP JSON responses and protocol version `2025-03-26`; if the APK differs, adapt only after confirming its actual contract. It is not counted as a completed Mobile Studio integration.
