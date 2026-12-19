@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import { appendFile } from "node:fs/promises";
+import { appendAuditRecord } from "./audit-log.js";
 import { resolve } from "node:path";
 import { RustudioAdapter } from "./rustudio-adapter.js";
 import { confirmOperation } from "./approval.js";
@@ -36,16 +36,14 @@ function send(res: ServerResponse, status: number, value: unknown): void {
   res.end(body);
 }
 async function audit(event: Record<string, unknown>): Promise<void> {
-  const record = { timestamp: new Date().toISOString(), ...event };
-  try { await appendFile(AUDIT_PATH, JSON.stringify(record) + "\n", { mode: 0o600 }); }
+  try { await appendAuditRecord(AUDIT_PATH, event); }
   catch (error) { console.error("[StudioLink Audit] No se pudo escribir el registro:", error instanceof Error ? error.message : "unknown error"); }
 }
 
 // A write operation must never reach the editor unless its approval is durably
 // recorded first. Unlike the best-effort outcome log, this preflight is fail-closed.
 async function auditRequired(event: Record<string, unknown>): Promise<void> {
-  const record = { timestamp: new Date().toISOString(), ...event };
-  await appendFile(AUDIT_PATH, JSON.stringify(record) + "\n", { mode: 0o600 });
+  await appendAuditRecord(AUDIT_PATH, event);
 }
 function rateAllowed(client: string): boolean {
   const now = Date.now();
