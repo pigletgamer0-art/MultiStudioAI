@@ -112,4 +112,46 @@ describe("Native Mobile Studio MCP client", () => {
     expect(methods).toEqual(["initialize"]);
   });
 
+  it("clears an expired server session so a later request can initialize again", async () => {
+    let listAttempts = 0;
+    let sessionNumber = 0;
+    const methods: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      methods.push(String(body.method));
+      if (body.method === "initialize") {
+        sessionNumber += 1;
+        return new Response(JSON.stringify({
+          jsonrpc: "2.0", id: body.id,
+          result: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            serverInfo: { name: "Mobile Studio", version: "test" }
+          }
+        }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "mcp-session-id": `session-${sessionNumber}`
+          }
+        });
+      }
+      if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+      listAttempts += 1;
+      if (listAttempts === 1) return new Response("expired", { status: 404 });
+      return new Response(JSON.stringify({
+        jsonrpc: "2.0", id: body.id,
+        result: { tools: [{ name: "get_tree" }] }
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }));
+    const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "s".repeat(40));
+    await expect(client.listTools()).rejects.toMatchObject({ code: "SESSION_EXPIRED", retryable: true });
+    const tools = await client.listTools();
+    expect(tools.map(tool => tool.name)).toEqual(["get_tree"]);
+    expect(methods).toEqual([
+      "initialize", "notifications/initialized", "tools/list",
+      "initialize", "notifications/initialized", "tools/list"
+    ]);
+  });
+
 });
