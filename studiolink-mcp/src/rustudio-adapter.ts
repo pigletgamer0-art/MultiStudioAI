@@ -13,26 +13,27 @@ export async function createScriptWithRollback(
   const separator = path.lastIndexOf(".");
   const parent = separator < 0 ? "ServerScriptService" : path.slice(0, separator);
   const name = path.slice(separator + 1);
+  const resolvedPath = separator < 0 ? `${parent}.${name}` : path;
   const created = await invoke("create_instance", { parent, class: className, name });
   if (created.isError) throw new Error("Rustudio could not create the script instance.");
 
   let sourceResult: { isError?: boolean; content: unknown[] };
   try {
-    sourceResult = await invoke("set_source", { path, source });
+    sourceResult = await invoke("set_source", { path: resolvedPath, source });
     if (sourceResult.isError) throw new Error("Rustudio rejected the script source.");
   } catch (error) {
     const cause = error instanceof Error ? error.message : "unknown source error";
     if (!supportsDelete) {
-      throw new Error(`Script instance "${path}" was created, but assigning its source failed; automatic rollback is unavailable because Rustudio does not expose delete_instances. Cause: ${cause}`);
+      throw new Error(`Script instance "${resolvedPath}" was created, but assigning its source failed; automatic rollback is unavailable because Rustudio does not expose delete_instances. Cause: ${cause}`);
     }
     try {
-      const rollback = await invoke("delete_instances", { paths: [path] });
+      const rollback = await invoke("delete_instances", { paths: [resolvedPath] });
       if (rollback.isError) throw new Error("Rustudio rejected the rollback request.");
     } catch (rollbackError) {
       const rollbackMessage = rollbackError instanceof Error ? rollbackError.message : "unknown rollback error";
-      throw new Error(`Assigning source to "${path}" failed (${cause}) and rollback also failed (${rollbackMessage}). Inspect the project tree before retrying.`);
+      throw new Error(`Assigning source to "${resolvedPath}" failed (${cause}) and rollback also failed (${rollbackMessage}). Inspect the project tree before retrying.`);
     }
-    throw new Error(`Assigning source to "${path}" failed; the newly created instance was removed. Cause: ${cause}`);
+    throw new Error(`Assigning source to "${resolvedPath}" failed; the newly created instance was removed. Cause: ${cause}`);
   }
   return [...created.content, ...sourceResult.content];
 }
