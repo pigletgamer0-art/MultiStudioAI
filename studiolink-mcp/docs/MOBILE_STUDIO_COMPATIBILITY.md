@@ -86,6 +86,19 @@ Before implementing a production adapter, obtain and verify:
 6. Whether screenshot capture and play/stop controls exist outside the supplied catalogue.
 7. A real pairing and read-only end-to-end test against the target APK and Mobile Studio version.
 
+## Additional client-side security and reliability findings
+
+The inspected plugin implementation has several behaviors the app-side adapter must account for:
+
+- The six-digit pairing code is generated inside the plugin using Lua's `math.randomseed(os.time() + os.clock()*1000)`. It is therefore not a cryptographically secure secret. The app must enforce short expiry, strict attempt throttling, one-time use, and server-generated high-entropy bearer tokens. The pairing code must not be treated as the long-term credential.
+- The plugin persists the bearer token in plugin settings. A disconnect or plugin reinstall may not reliably revoke the app-side token; revocation must be implemented by the server.
+- The plugin runs each received job through `spawnFn`, so multiple jobs may execute concurrently if the server returns them on successive polls. The adapter should impose a bounded in-flight limit and must not assume strict serial execution.
+- The plugin clears its stored token only after a polling request reports a 401. Other HTTP failures use exponential backoff and preserve the token.
+- The plugin accepts the job operation name and arguments from the server response, then dispatches through its local tool table. The app must validate requested operation names and argument schemas before queueing jobs.
+- The transport uses plain HTTP to loopback. Do not change this to a LAN-wide bind or expose it through a tunnel without a separate authenticated, encrypted design.
+
+These observations are based on client code. They do not prove the APK server currently implements the required mitigations.
+
 ## Current decision
 
 StudioLink correctly continues to report Mobile Studio as disconnected and not integrated. The supplied plugin/catalogue is sufficient to design a separate adapter, but not to claim a working connection or to safely implement the queue client. Do not reuse Rustudio's MCP transport for this protocol.
