@@ -54,6 +54,8 @@ export class MobileMcpError extends Error {
  * It deliberately supports loopback only until the APK's LAN security
  * and token lifecycle have been verified.
  */
+const MOBILE_READ_ONLY_CANDIDATES = new Set(["get_tree", "get_selection", "get_script", "get_output", "get_properties"]);
+
 export class NativeMobileMcpClient {
   private requestId = 0;
   private initialized = false;
@@ -192,6 +194,15 @@ export class NativeMobileMcpClient {
     return result.tools.filter(tool => !!tool && typeof tool.name === "string" && !!tool.name);
   }
 
+  async listReadOnlyTools(): Promise<NativeMcpTool[]> {
+    const tools = await this.listTools();
+    return tools.filter(tool => MOBILE_READ_ONLY_CANDIDATES.has(tool.name) && !!tool.inputSchema && tool.inputSchema.type === "object");
+  }
+
+  async callReadOnlyTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+    if (!MOBILE_READ_ONLY_CANDIDATES.has(name)) throw new MobileMcpError("La herramienta no pertenece a la lista provisional de operaciones de solo lectura.", "READ_ONLY_TOOL_BLOCKED");
+    return this.callTool(name, args);
+  }
   async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
     if (!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(name)) throw new MobileMcpError("Nombre de herramienta inválido.", "INVALID_TOOL_NAME");
     await this.initialize();
