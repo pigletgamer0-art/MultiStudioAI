@@ -117,12 +117,19 @@ export class RustudioAdapter {
     if (this.connected) return;
     if (this.connecting) return this.connecting;
     this.connecting = (async () => {
-      const url = process.env.RUSTUDIO_MCP_URL ?? "http://127.0.0.1:44755/mcp";
+      const endpoint = new URL(process.env.RUSTUDIO_MCP_URL ?? "http://127.0.0.1:44755/mcp");
+      if (endpoint.protocol !== "http:" ||
+          !["127.0.0.1", "localhost", "[::1]"].includes(endpoint.hostname) ||
+          endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+        throw new Error("Rustudio MCP must use an HTTP loopback URL without embedded credentials, query parameters, or fragments.");
+      }
       const headers: Record<string, string> = {};
       const token = process.env.RUSTUDIO_MCP_TOKEN;
       if (token) headers.authorization = `Bearer ${token}`;
       const client = this.createClient();
-      const transport = new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers } });
+      const transport = new StreamableHTTPClientTransport(endpoint, {
+        requestInit: { headers, redirect: "error" }
+      });
       try {
         await client.connect(transport);
         this.client = client;
