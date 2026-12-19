@@ -83,6 +83,7 @@ Además, el Bridge solicita confirmación local para cada operación de escritur
 - `STUDIOLINK_RATE_LIMIT_PER_MINUTE`: 1-600; predeterminado 60.
 - `RUSTUDIO_MCP_URL`: endpoint MCP de Rustudio.
 - `RUSTUDIO_MCP_TOKEN`: token opcional configurado en Rustudio.
+- `RUSTUDIO_MCP_TOOL_TIMEOUT_MS`: límite por llamada de herramienta MCP en milisegundos; acepta 1.000-300.000 y usa 30.000 por defecto. Un timeout se informa como fallo y StudioLink no reintenta automáticamente operaciones de escritura.
 
 ## Compatibilidad de editores
 
