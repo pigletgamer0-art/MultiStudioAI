@@ -6,7 +6,7 @@ Base de implementación del servidor MCP para conectar ChatGPT con editores Robl
 
 - Servidor MCP TypeScript con SDK oficial v2 y transporte stdio.
 - Once herramientas MCP registradas con esquemas Zod.
-- Bridge Agent HTTP local, autenticado con token obligatorio y limitado a loopback.
+- Bridge Agent HTTP local, autenticado con token obligatorio y limitado a loopback; su factory `createBridgeServer` admite dependencias inyectables para pruebas y no abre sockets al importarse.
 - Adaptador Rustudio cliente MCP contrastado con los nombres y esquemas de herramientas publicados en el código fuente oficial.
 - `get_objects` admite paginación (`limit` y `offset`) y reenvía esos parámetros a `get_tree` para evitar lecturas truncadas sin posibilidad de continuar.
 - Detección de grupos MCP activos de Rustudio mediante `session_info` y filtrado de capacidades.
@@ -38,7 +38,7 @@ export RUSTUDIO_MCP_URL="http://127.0.0.1:44755/mcp"
 export RUSTUDIO_MCP_TOKEN="TOKEN_CONFIGURADO_EN_RUSTUDIO"
 ```
 
-Inicia el Bridge y luego el servidor MCP:
+Inicia el Bridge y luego el servidor MCP. Importar `src/bridge-agent.ts` desde las pruebas no inicia el servicio; el listener se crea únicamente al ejecutar el archivo directamente:
 
 ```bash
 npm run dev:bridge
@@ -64,7 +64,7 @@ Además, el Bridge solicita confirmación local para cada operación de escritur
 - Límite de cuerpo HTTP de 256 KiB y limitación de frecuencia (60 solicitudes/minuto por defecto).
 - Timeouts HTTP explícitos para cabeceras, recepción de solicitudes y conexiones keep-alive; máximo de 100 solicitudes por socket.
 - El endpoint de llamadas exige `Content-Type: application/json`; las respuestas no se intentan escribir sobre conexiones ya cerradas.
-- El Bridge rechaza cuerpos JSON que no sean objetos, IDs de solicitud fuera del formato permitido y argumentos que no sean objetos; estas comprobaciones también tienen pruebas unitarias.
+- El Bridge rechaza cuerpos JSON que no sean objetos, IDs de solicitud fuera del formato permitido y argumentos que no sean objetos; además, `bridge-agent.integration.test.ts` ejercita el flujo HTTP real con adaptadores simulados, aprobación y auditoría inyectadas.
 - Registro JSONL en `.studiolink-audit.jsonl` con hora, ID, editor, herramienta, resultado, código de error y duración. No almacena el código fuente ni argumentos completos.
 - Antes de despachar una escritura, el evento de aprobación se escribe y se solicita sincronización del archivo (`sync`); si falla, la operación no se envía al editor.
 - El archivo de auditoría se abre en modo append, se fuerzan permisos `0600` incluso si ya existía y se sincroniza el registro antes del despacho. La garantía final de persistencia depende del sistema de archivos y del sistema operativo.
@@ -93,7 +93,7 @@ La matriz de mapeo y los límites de compatibilidad están en [docs/RUSTUDIO_COM
 
 ## Pendiente antes de producción
 
-1. CI del commit `65f7e04` pasó auditoría, typecheck, build y tests. Repetir la verificación después de los últimos cambios de paginación.
+1. Verificar en CI el refactor del servidor HTTP y las nuevas pruebas de integración; no considerar el cambio validado hasta que auditoría, typecheck, build y tests terminen correctamente.
 2. Pruebas end-to-end con Rustudio real y confirmación de esquemas de herramientas en una instancia abierta.
 3. Revisar la experiencia de aprobación local y añadir una interfaz de aprobación gestionada si el host de despliegue no dispone de TTY.
 4. Adaptador Mobile Studio integrado en una base fuente modificable.
