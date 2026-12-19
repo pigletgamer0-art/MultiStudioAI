@@ -32,7 +32,6 @@ async function startServer(overrides: Partial<BridgeServerOptions> = {}) {
     token: TOKEN,
     auditPath: join(auditDirectory, "audit.jsonl"),
     rateLimit: 60,
-    rustudio: adapter,
     ...overrides,
     rustudio: overrides.rustudio ?? adapter
   };
@@ -90,7 +89,6 @@ describe("Bridge HTTP integration", () => {
     });
     expect(built.listening).toBe(false);
     expect(adapter.connect).not.toHaveBeenCalled();
-    await new Promise<void>((resolve, reject) => built.close(error => error ? reject(error) : resolve()));
   });
 
   it("rejects missing authentication and non-JSON media types", async () => {
