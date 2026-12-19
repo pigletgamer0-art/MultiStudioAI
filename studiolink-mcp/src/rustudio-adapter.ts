@@ -77,6 +77,8 @@ function parseSessionGroups(content: unknown): string[] | undefined {
 }
 
 export class RustudioAdapter {
+  constructor(private readonly createClient: () => Client = () => new Client({ name: "studiolink-rustudio-adapter", version: "0.1.0" })) {}
+
   private client: Client | undefined;
   private connected = false;
   private connecting: Promise<void> | undefined;
@@ -89,7 +91,7 @@ export class RustudioAdapter {
       const headers: Record<string, string> = {};
       const token = process.env.RUSTUDIO_MCP_TOKEN;
       if (token) headers.authorization = `Bearer ${token}`;
-      const client = new Client({ name: "studiolink-rustudio-adapter", version: "0.1.0" });
+      const client = this.createClient();
       const transport = new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers } });
       try {
         await client.connect(transport);
