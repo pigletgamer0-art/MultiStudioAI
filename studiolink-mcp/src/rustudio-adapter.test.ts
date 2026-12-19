@@ -52,7 +52,7 @@ describe("createScriptWithRollback", () => {
     )).rejects.toThrow(/newly created instance was removed/);
     expect(invoke).toHaveBeenNthCalledWith(1, "create_instance", {
       parent: "ServerScriptService", class: "Script", name: "TestScript"
-    });
+    }, undefined);
     expect(invoke).toHaveBeenNthCalledWith(3, "delete_instances", {
       paths: ["ServerScriptService.TestScript"]
     });
@@ -69,7 +69,7 @@ describe("createScriptWithRollback", () => {
     )).rejects.toThrow(/newly created instance was removed/);
     expect(invoke).toHaveBeenNthCalledWith(2, "set_source", {
       path: "ServerScriptService.QuickScript", source: "print('test')"
-    });
+    }, undefined);
     expect(invoke).toHaveBeenNthCalledWith(3, "delete_instances", {
       paths: ["ServerScriptService.QuickScript"]
     });
