@@ -77,10 +77,31 @@ export class NativeMobileMcpClient {
     if (!type.includes("application/json")) {
       throw new MobileMcpError("La respuesta no es JSON; el transporte SSE aún no está habilitado porque el framing de la APK no se ha verificado.", "UNSUPPORTED_RESPONSE");
     }
-    const body = await response.json() as JsonRpcSuccess<T> | JsonRpcFailure;
-    if ("error" in body) throw new MobileMcpError(body.error.message, `JSONRPC_${body.error.code}`);
-    if (body.id !== id) throw new MobileMcpError("La respuesta JSON-RPC no coincide con la solicitud.", "RESPONSE_ID_MISMATCH");
-    return body.result;
+    let body: unknown;
+    try { body = await response.json(); }
+    catch { throw new MobileMcpError("Mobile Studio devolvió JSON inválido.", "INVALID_JSON_RESPONSE"); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new MobileMcpError("Mobile Studio devolvió una respuesta JSON-RPC inválida.", "INVALID_JSONRPC_RESPONSE");
+    }
+    const message = body as Record<string, unknown>;
+    if (message.jsonrpc !== "2.0" || message.id !== id) {
+      throw new MobileMcpError("La respuesta JSON-RPC no coincide con la solicitud.", "RESPONSE_ID_MISMATCH");
+    }
+    if ("error" in message) {
+      const rpcError = message.error;
+      if (!rpcError || typeof rpcError !== "object" || !("code" in rpcError) || !("message" in rpcError)) {
+        throw new MobileMcpError("Mobile Studio devolvió un error JSON-RPC malformado.", "INVALID_JSONRPC_ERROR");
+      }
+      const detail = rpcError as { code: unknown; message: unknown };
+      if (typeof detail.code !== "number" || typeof detail.message !== "string") {
+        throw new MobileMcpError("Mobile Studio devolvió un error JSON-RPC malformado.", "INVALID_JSONRPC_ERROR");
+      }
+      throw new MobileMcpError(detail.message, `JSONRPC_${detail.code}`);
+    }
+    if (!("result" in message)) {
+      throw new MobileMcpError("La respuesta JSON-RPC no contiene result.", "MISSING_JSONRPC_RESULT");
+    }
+    return message.result as T;
   }
 
   async initialize(): Promise<void> {
