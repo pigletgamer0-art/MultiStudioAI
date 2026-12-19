@@ -82,8 +82,27 @@ export class RustudioAdapter {
   private client: Client | undefined;
   private connected = false;
   private connecting: Promise<void> | undefined;
+  private closing = false;
+  private closePromise: Promise<void> | undefined;
+  private activeOperations = 0;
+  private readonly drainWaiters: (() => void)[] = [];
+
+  private beginOperation(): () => void {
+    if (this.closing) throw new Error("Rustudio adapter is shutting down.");
+    this.activeOperations += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.activeOperations -= 1;
+      if (this.activeOperations === 0) {
+        for (const resolve of this.drainWaiters.splice(0)) resolve();
+      }
+    };
+  }
 
   async connect(): Promise<void> {
+    if (this.closing) throw new Error("Rustudio adapter is shutting down.");
     if (this.connected) return;
     if (this.connecting) return this.connecting;
     this.connecting = (async () => {
@@ -110,6 +129,7 @@ export class RustudioAdapter {
       try { await this.connect(); } catch { /* report disconnected honestly */ }
     }
     if (!this.connected || !this.client) return { editor: "rustudio", version: "unknown", connected: false, tools: [] };
+    const release = this.beginOperation();
     const client = this.client;
     try {
       const { tools } = await client.listTools();
@@ -132,8 +152,10 @@ export class RustudioAdapter {
         ...(toolGroups ? { toolGroups, groupsKnown: true } : { groupsKnown: false })
       };
     } catch {
-      await this.discardConnection(this.client);
+      await this.discardConnection(client);
       return { editor: "rustudio", version: "unknown", connected: false, tools: [] };
+    } finally {
+      release();
     }
   }
 
@@ -166,7 +188,9 @@ export class RustudioAdapter {
   async call(tool: ToolName, args: Record<string, unknown>): Promise<unknown> {
     if (!this.connected || !this.client) await this.connect();
     if (!this.client) throw new Error("Rustudio MCP connection is not ready.");
+    const release = this.beginOperation();
     const client = this.client;
+    try {
     if (tool === "create_script") {
       let tools: Awaited<ReturnType<Client["listTools"]>>["tools"];
       try {
@@ -196,6 +220,9 @@ export class RustudioAdapter {
       results.push(...result.content);
     }
     return results;
+    } finally {
+      release();
+    }
   }
 
   private mapArguments(tool: ToolName, args: Record<string, unknown>): { arguments: Record<string, unknown>; calls?: { name: string; arguments: Record<string, unknown> }[] } {
@@ -229,10 +256,20 @@ export class RustudioAdapter {
 
   private parentOf(path: string): string { const index = path.lastIndexOf("."); return index < 0 ? "ServerScriptService" : path.slice(0, index); }
   private nameOf(path: string): string { return path.slice(path.lastIndexOf(".") + 1); }
-  async close(): Promise<void> {
+  close(): Promise<void> {
+    if (this.closePromise) return this.closePromise;
+    this.closing = true;
+    this.closePromise = this.finishClose();
+    return this.closePromise;
+  }
+
+  private async finishClose(): Promise<void> {
     const pendingConnection = this.connecting;
     if (pendingConnection) {
       try { await pendingConnection; } catch { /* failed connection is already disposed */ }
+    }
+    if (this.activeOperations > 0) {
+      await new Promise<void>(resolve => this.drainWaiters.push(resolve));
     }
     const client = this.client;
     this.client = undefined;
