@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBridgeServer } from "./bridge-agent.js";
 import type { EditorCapabilities, ToolName } from "./contracts.js";
 import type { BridgeServerOptions } from "./bridge-agent.js";
+import type { AuditEvent } from "./audit-log.js";
 
 const TOKEN = "integration-test-token-0123456789abcdef";
 let server: Server | undefined;
@@ -146,11 +147,11 @@ describe("Bridge HTTP integration", () => {
     const auditGate = new Promise<void>(resolve => { releaseAudit = resolve; });
     const auditStarted = new Promise<void>(resolve => { markAuditStarted = resolve; });
     const outcomes: string[] = [];
-    const auditWriter = vi.fn(async (_path: string, event: { outcome?: string }) => {
+    const auditWriter = vi.fn(async (_path: string, event: AuditEvent) => {
       if (event.outcome === "approved-dispatch") {
         markAuditStarted();
         await auditGate;
-      } else if (event.outcome) {
+      } else if (typeof event.outcome === "string") {
         outcomes.push(event.outcome);
       }
     });
