@@ -69,6 +69,25 @@ describe("Native Mobile Studio MCP client", () => {
     const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "s".repeat(40));
     await expect(client.callTool("run_luau", { code: "print('no')" })).rejects.toMatchObject({ code: "TOOL_UNSUPPORTED" });
   });
+  it("validates arguments against the live advertised tool schema before calling", async () => {
+    const methods: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      methods.push(String(body.method));
+      if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+      const result = body.method === "initialize"
+        ? { protocolVersion: "2025-03-26", capabilities: {}, serverInfo: { name: "Mobile Studio", version: "test" } }
+        : body.method === "tools/list"
+          ? { tools: [{ name: "get_script", inputSchema: { type: "object", required: ["path"], properties: { path: { type: "string" } }, additionalProperties: false } }] }
+          : { content: [{ type: "text", text: "ok" }] };
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), { status: 200, headers: { "content-type": "application/json" } });
+    }));
+    const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "s".repeat(40));
+    await expect(client.callTool("get_script", { wrong: "Workspace.Script" })).rejects.toMatchObject({ code: "INVALID_TOOL_ARGUMENTS" });
+    expect(methods).not.toContain("tools/call");
+    await expect(client.callTool("get_script", { path: "Workspace.Script" })).resolves.toEqual([{ type: "text", text: "ok" }]);
+    expect(methods).toContain("tools/call");
+  });
   it("rejects malformed JSON-RPC envelopes and missing results", async () => {
     const responses = [
       { jsonrpc: "1.0", id: 1, result: { tools: [] } },
