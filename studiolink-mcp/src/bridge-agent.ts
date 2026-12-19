@@ -154,8 +154,20 @@ export function createBridgeServer(options: BridgeServerOptions): Server {
     }
     if (req.method === "POST" && url.pathname === "/v1/tools/call") {
       const operationController = new AbortController();
+      const abortForDisconnect = () => {
+        if (!operationController.signal.aborted) {
+          operationController.abort(new Error("HTTP client disconnected."));
+        }
+      };
+      // IncomingMessage reports a cancelled request independently of whether
+      // ServerResponse has emitted close yet. Observe both sides of the socket:
+      // a client may abort while the approval audit is still being flushed.
+      req.once("aborted", abortForDisconnect);
+      req.once("close", () => {
+        if (!req.complete) abortForDisconnect();
+      });
       res.once("close", () => {
-        if (!res.writableEnded) operationController.abort(new Error("HTTP client disconnected."));
+        if (!res.writableEnded) abortForDisconnect();
       });
       if (!isJsonContentType(req.headers["content-type"])) {
         return send(res, 415, { code: "UNSUPPORTED_MEDIA_TYPE", error: "Content-Type must be application/json." });
