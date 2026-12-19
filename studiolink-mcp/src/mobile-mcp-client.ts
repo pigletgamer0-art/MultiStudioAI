@@ -9,6 +9,28 @@ export interface NativeMcpTool {
 interface JsonRpcSuccess<T> { jsonrpc: "2.0"; id: string | number; result: T }
 interface JsonRpcFailure { jsonrpc: "2.0"; id: string | number | null; error: { code: number; message: string; data?: unknown } }
 
+function validateJsonSchema(value: unknown, schema: unknown, path = "$" ): string | undefined {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return "Invalid input schema at " + path;
+  const rule = schema as Record<string, unknown>;
+  if (Array.isArray(rule.enum) && !rule.enum.some(candidate => Object.is(candidate, value))) return "Value at " + path + " is not allowed.";
+  if (rule.type === "object") {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return "Expected object at " + path;
+    const obj = value as Record<string, unknown>;
+    const props = rule.properties && typeof rule.properties === "object" && !Array.isArray(rule.properties) ? rule.properties as Record<string, unknown> : {};
+    if (Array.isArray(rule.required)) for (const key of rule.required) if (typeof key === "string" && !(key in obj)) return "Missing required argument " + path + "." + key;
+    for (const [key, item] of Object.entries(obj)) {
+      if (props[key]) { const issue = validateJsonSchema(item, props[key], path + "." + key); if (issue) return issue; }
+      else if (rule.additionalProperties === false) return "Unexpected argument " + path + "." + key;
+    }
+    return undefined;
+  }
+  if (rule.type === "array") { if (!Array.isArray(value)) return "Expected array at " + path; if (rule.items) for (let i=0;i<value.length;i++) { const issue=validateJsonSchema(value[i],rule.items,path+"["+i+"]"); if(issue)return issue; } return undefined; }
+  if (rule.type === "string" && typeof value !== "string") return "Expected string at " + path;
+  if (rule.type === "boolean" && typeof value !== "boolean") return "Expected boolean at " + path;
+  if (rule.type === "integer" && !Number.isInteger(value)) return "Expected integer at " + path;
+  if (rule.type === "number" && (typeof value !== "number" || !Number.isFinite(value))) return "Expected number at " + path;
+  return undefined;
+}
 export class MobileMcpError extends Error {
   constructor(message: string, public readonly code: string, public readonly retryable = false) {
     super(message);
@@ -148,6 +170,7 @@ export class NativeMobileMcpClient {
       this.initialized = true;
     })();
     try { await this.initializing; }
+    catch (error) { this.resetSession(); throw error; }
     finally { this.initializing = undefined; }
   }
 
@@ -164,6 +187,9 @@ export class NativeMobileMcpClient {
     const tools = await this.listTools();
     const advertised = tools.find(tool => tool.name === name);
     if (!advertised) throw new MobileMcpError(`Mobile Studio no anuncia la herramienta ${name}.`, "TOOL_UNSUPPORTED");
+    if (!advertised.inputSchema) throw new MobileMcpError("La herramienta no publica un esquema verificable; se bloqueó la llamada.", "TOOL_SCHEMA_MISSING");
+    const schemaIssue = validateJsonSchema(args, advertised.inputSchema);
+    if (schemaIssue) throw new MobileMcpError("Argumentos rechazados: " + schemaIssue, "INVALID_TOOL_ARGUMENTS");
     const result = await this.rpc<{ content?: unknown[]; isError?: boolean; structuredContent?: unknown }>("tools/call", { name, arguments: args });
     if (result?.isError) throw new MobileMcpError("Mobile Studio informó un error al ejecutar la herramienta.", "TOOL_CALL_FAILED");
     return result?.structuredContent ?? result?.content ?? result;
