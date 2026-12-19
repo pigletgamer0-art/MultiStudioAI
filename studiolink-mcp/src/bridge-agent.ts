@@ -117,6 +117,13 @@ const server = createServer(async (req, res) => {
   }
   return send(res, 404, { code: "NOT_FOUND", error: "Unknown endpoint" });
 });
+
+// Bound HTTP connection lifetimes to reduce resource exhaustion from stalled clients.
+server.headersTimeout = 10_000;
+server.requestTimeout = 15_000;
+server.keepAliveTimeout = 5_000;
+server.maxRequestsPerSocket = 100;
+
 server.listen(PORT, HOST, () => {
   console.error(`[StudioLink Bridge] listening on http://${HOST}:${PORT}`);
   void rustudio.connect().catch(error => console.error("[Rustudio Adapter]", error));
