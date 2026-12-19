@@ -170,4 +170,25 @@ describe("Bridge HTTP integration", () => {
     const notObject = await postTool([]);
     expect(notObject.status).toBe(400);
   });
+  it("rejects a repeated request id before it can dispatch twice", async () => {
+    const { adapter } = await startServer();
+    const first = await postTool(readRequest);
+    const replay = await postTool(readRequest);
+    expect(first.status).toBe(200);
+    expect(replay.status).toBe(409);
+    await expect(replay.json()).resolves.toMatchObject({ error: { code: "REQUEST_REPLAY" } });
+    expect(adapter.call).toHaveBeenCalledOnce();
+  });
+
+  it("expires replay-protection entries after ten minutes", async () => {
+    let clock = 1_800_000_000_000;
+    const { adapter } = await startServer({ now: () => clock });
+    const first = await postTool(readRequest);
+    clock += 10 * 60_000 + 1;
+    const afterExpiry = await postTool(readRequest);
+    expect(first.status).toBe(200);
+    expect(afterExpiry.status).toBe(200);
+    expect(adapter.call).toHaveBeenCalledTimes(2);
+  });
+
 });
