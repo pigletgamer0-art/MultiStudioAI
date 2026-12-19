@@ -75,6 +75,22 @@ describe("createScriptWithRollback", () => {
     });
   });
 
+  it("does not race rollback against a source assignment that timed out", async () => {
+    const invoke = vi.fn(async (name: string) => {
+      if (name === "set_source") {
+        const error = new Error("Request timed out");
+        error.name = "TimeoutError";
+        throw error;
+      }
+      return { content: [], isError: false };
+    });
+    await expect(createScriptWithRollback(
+      "Workspace.Model.Script", "Script", "print('test')", true, invoke
+    )).rejects.toThrow(/final editor-side state is unknown; automatic rollback was skipped/);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke).not.toHaveBeenCalledWith("delete_instances", expect.anything());
+  });
+
   it("reports when rollback is unavailable instead of claiming cleanup", async () => {
     const invoke = vi.fn(async (name: string) => {
       if (name === "set_source") throw new Error("source rejected");
