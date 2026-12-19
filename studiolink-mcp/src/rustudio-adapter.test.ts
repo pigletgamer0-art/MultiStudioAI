@@ -208,6 +208,33 @@ describe("RustudioAdapter connection recovery", () => {
     expect(client.close).toHaveBeenCalledTimes(1);
   });
 
+  it("passes AbortSignal to MCP requests and keeps the session after caller cancellation", async () => {
+    let rejectCall!: (reason: Error) => void;
+    const pending = new Promise<{ content: { type: "text"; text: string }[] }>((_resolve, reject) => {
+      rejectCall = reject;
+    });
+    let receivedSignal: AbortSignal | undefined;
+    const client = {
+      connect: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+      callTool: vi.fn((_params: unknown, options: { signal?: AbortSignal }) => {
+        receivedSignal = options.signal;
+        options.signal?.addEventListener("abort", () => rejectCall(new Error("Request cancelled")), { once: true });
+        return pending;
+      })
+    } as unknown as Client;
+    const adapter = new RustudioAdapter(() => client);
+    const controller = new AbortController();
+    const operation = adapter.call("get_errors", {}, controller.signal);
+    await vi.waitFor(() => expect(receivedSignal).toBe(controller.signal));
+
+    controller.abort();
+    await expect(operation).rejects.toThrow("Request cancelled");
+    expect(client.close).not.toHaveBeenCalled();
+    await adapter.close();
+    expect(client.close).toHaveBeenCalledOnce();
+  });
+
   it("discards a failed MCP session and reconnects on the next operation", async () => {
     const firstCall = vi.fn().mockRejectedValueOnce(new Error("transport disconnected"));
     const secondCall = vi.fn().mockResolvedValue({ content: [{ type: "text", text: "recovered" }] });
