@@ -64,7 +64,7 @@ export class NativeMobileMcpClient {
   private initializing: Promise<void> | undefined;
 
   constructor(
-    private readonly endpoint = process.env.MOBILE_STUDIO_MCP_URL ?? "http://127.0.0.1:44757/mcp",
+    private readonly endpoint = process.env.MOBILE_STUDIO_MCP_URL ?? "",
     private readonly token = process.env.MOBILE_STUDIO_MCP_TOKEN,
     private readonly timeoutMs = 8_000
   ) {}
@@ -75,7 +75,7 @@ export class NativeMobileMcpClient {
     }
     let url: URL;
     try { url = new URL(this.endpoint); }
-    catch { throw new MobileMcpError("MOBILE_STUDIO_MCP_URL no es una URL válida.", "INVALID_URL"); }
+    catch { throw new MobileMcpError("Configura MOBILE_STUDIO_MCP_URL con el puerto /mcp que muestra la APK; el puerto real aún no está verificado.", "ENDPOINT_MISSING"); }
     if (url.protocol !== "http:" ||
         !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
         url.pathname !== "/mcp" || url.username || url.password || url.search || url.hash) {
