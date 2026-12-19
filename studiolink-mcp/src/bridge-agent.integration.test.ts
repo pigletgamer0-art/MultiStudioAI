@@ -191,4 +191,19 @@ describe("Bridge HTTP integration", () => {
     expect(adapter.call).toHaveBeenCalledTimes(2);
   });
 
+  it("returns a bounded editor-unavailable response when capabilities fail", async () => {
+    const adapter = makeAdapter();
+    adapter.capabilities.mockRejectedValueOnce(new Error("private transport detail"));
+    await startServer({ rustudio: adapter });
+    const response = await fetch(`${baseUrl}/v1/capabilities`, {
+      headers: authHeaders()
+    });
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "EDITOR_UNAVAILABLE",
+      error: "Rustudio capabilities are temporarily unavailable."
+    });
+    expect(await response.text().catch(() => "")).toBe("");
+  });
+
 });
