@@ -114,6 +114,22 @@ describe("modify_lighting argument mapping", () => {
 
 
 describe("RustudioAdapter connection recovery", () => {
+  it("reports disconnected and disposes the client when the session probe loses transport", async () => {
+    const client = {
+      connect: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+      listTools: vi.fn().mockResolvedValue({ tools: [{ name: "session_info" }, { name: "get_tree" }] }),
+      callTool: vi.fn().mockRejectedValue(new Error("transport disconnected"))
+    } as unknown as Client;
+    const adapter = new RustudioAdapter(() => client);
+
+    await expect(adapter.capabilities()).resolves.toMatchObject({
+      editor: "rustudio", connected: false, tools: []
+    });
+    expect(client.close).toHaveBeenCalledTimes(1);
+    await adapter.close();
+  });
+
   it("shares one in-flight connection across concurrent operations", async () => {
     let finishConnect!: () => void;
     const connectGate = new Promise<void>(resolve => { finishConnect = resolve; });
