@@ -1,6 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { createScriptWithRollback, filterRustudioToolsByGroups, mapGetObjectsArguments, mapModifyLightingArguments, RUSTUDIO_TOOL_MAP, RustudioAdapter } from "./rustudio-adapter.js";
+import { createScriptWithRollback, filterRustudioToolsByGroups, mapGetObjectsArguments, mapModifyLightingArguments, RUSTUDIO_TOOL_MAP, RustudioAdapter, rustudioToolTimeoutMs } from "./rustudio-adapter.js";
 import type { Client } from "@modelcontextprotocol/client";
+
+describe("Rustudio MCP request timeout", () => {
+  it("uses a bounded default and accepts only safe configured values", () => {
+    expect(rustudioToolTimeoutMs(undefined)).toBe(30_000);
+    expect(rustudioToolTimeoutMs("45000")).toBe(45_000);
+    expect(rustudioToolTimeoutMs("999")).toBe(30_000);
+    expect(rustudioToolTimeoutMs("not-a-number")).toBe(30_000);
+    expect(rustudioToolTimeoutMs("600000")).toBe(30_000);
+  });
+});
 
 describe("Rustudio MCP compatibility map", () => {
   it("maps the eleven StudioLink operations to Rustudio's documented MCP tools", () => {
