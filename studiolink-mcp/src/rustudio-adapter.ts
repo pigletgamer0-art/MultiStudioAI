@@ -91,9 +91,14 @@ export class RustudioAdapter {
       if (token) headers.authorization = `Bearer ${token}`;
       const client = new Client({ name: "studiolink-rustudio-adapter", version: "0.1.0" });
       const transport = new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers } });
-      await client.connect(transport);
-      this.client = client;
-      this.connected = true;
+      try {
+        await client.connect(transport);
+        this.client = client;
+        this.connected = true;
+      } catch (error) {
+        try { await client.close(); } catch { /* dispose partially initialized transport */ }
+        throw error;
+      }
     })();
     try { await this.connecting; } finally { this.connecting = undefined; }
   }
@@ -218,8 +223,13 @@ export class RustudioAdapter {
   private parentOf(path: string): string { const index = path.lastIndexOf("."); return index < 0 ? "ServerScriptService" : path.slice(0, index); }
   private nameOf(path: string): string { return path.slice(path.lastIndexOf(".") + 1); }
   async close(): Promise<void> {
-    this.connected = false;
-    await this.client?.close();
+    const pendingConnection = this.connecting;
+    if (pendingConnection) {
+      try { await pendingConnection; } catch { /* failed connection is already disposed */ }
+    }
+    const client = this.client;
     this.client = undefined;
+    this.connected = false;
+    if (client) await client.close();
   }
 }
