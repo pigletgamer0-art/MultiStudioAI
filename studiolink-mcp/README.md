@@ -89,6 +89,10 @@ Además, el Bridge solicita confirmación local para cada operación de escritur
 - Si la asignación de código de un script agota el tiempo de espera, el resultado en el editor se considera indeterminado: StudioLink no ejecuta rollback automático porque la solicitud original podría seguir completándose. Inspecciona el árbol del proyecto antes de volver a intentarlo.
 - Si el cliente HTTP cancela la solicitud o se desconecta, el Bridge evita iniciar el despacho si la desconexión ocurre mientras se espera la auditoría de aprobación y propaga `AbortSignal` si la llamada MCP ya comenzó. La auditoría distingue `client-disconnected-before-dispatch` de `client-disconnected-unknown`; en este último caso, la cancelación de transporte no demuestra que una escritura iniciada se haya revertido. Comprueba el estado del editor antes de repetirla.
 
+## Plugin companion de Roblox Studio
+
+Se añadió un plugin diagnóstico para Roblox Studio en [plugin/](plugin/). Permite comprobar el Bridge local y consultar las capacidades anunciadas. **No es todavía el adaptador de ejecución del editor**: el Bridge aún no dispone del canal RPC/cola de trabajos para enviar operaciones MCP al lugar abierto en Roblox Studio. El plugin no ejecuta Luau ni modifica el proyecto.
+
 ## Compatibilidad de editores
 
 - [Evaluación Mobile Studio](docs/MOBILE_STUDIO_COMPATIBILITY.md): documenta el protocolo ZeroScript observado, el catálogo disponible y los bloqueos antes de implementar el adaptador.
