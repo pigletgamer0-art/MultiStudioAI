@@ -16,14 +16,20 @@ describe("Native Mobile Studio MCP client", () => {
 
   it("initializes, sends the initialized notification, and discovers tools", async () => {
     const requests: Array<Record<string, unknown>> = [];
+    const requestHeaders: Headers[] = [];
     const fetchMock = vi.fn(async (_url: URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
       requests.push(body);
+      requestHeaders.push(new Headers(init?.headers));
       const result = body.method === "initialize"
         ? { protocolVersion: "2025-03-26", capabilities: {}, serverInfo: { name: "Mobile Studio", version: "test" } }
         : { tools: [{ name: "get_tree", inputSchema: { type: "object" } }] };
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), {
-        status: 200, headers: { "content-type": "application/json" }
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          ...(body.method === "initialize" ? { "mcp-session-id": "session-test-123" } : {})
+        }
       });
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -32,6 +38,8 @@ describe("Native Mobile Studio MCP client", () => {
     expect(tools.map(tool => tool.name)).toEqual(["get_tree"]);
     expect(requests.map(request => request.method)).toEqual(["initialize", "notifications/initialized", "tools/list"]);
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({ authorization: `Bearer ${"x".repeat(40)}` });
+    expect(requestHeaders[1]?.get("mcp-session-id")).toBe("session-test-123");
+    expect(requestHeaders[1]?.get("mcp-protocol-version")).toBe("2025-03-26");
   });
 
   it("rejects an authentication failure without leaking the token in the error", async () => {
