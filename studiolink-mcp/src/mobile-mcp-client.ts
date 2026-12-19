@@ -1,0 +1,121 @@
+import { randomUUID } from "node:crypto";
+
+export interface NativeMcpTool {
+  name: string;
+  description?: string;
+  inputSchema?: Record<string, unknown>;
+}
+
+interface JsonRpcSuccess<T> { jsonrpc: "2.0"; id: string | number; result: T }
+interface JsonRpcFailure { jsonrpc: "2.0"; id: string | number | null; error: { code: number; message: string; data?: unknown } }
+
+export class MobileMcpError extends Error {
+  constructor(message: string, public readonly code: string, public readonly retryable = false) {
+    super(message);
+    this.name = "MobileMcpError";
+  }
+}
+
+/**
+ * Experimental client for the native Mobile Studio MCP endpoint.
+ * It deliberately supports loopback only until the APK's LAN security
+ * and token lifecycle have been verified.
+ */
+export class NativeMobileMcpClient {
+  private requestId = 0;
+  private initialized = false;
+  private initializing: Promise<void> | undefined;
+
+  constructor(
+    private readonly endpoint = process.env.MOBILE_STUDIO_MCP_URL ?? "http://127.0.0.1:44757/mcp",
+    private readonly token = process.env.MOBILE_STUDIO_MCP_TOKEN,
+    private readonly timeoutMs = 8_000
+  ) {}
+
+  private endpointUrl(): URL {
+    if (!this.token || this.token.length < 32) {
+      throw new MobileMcpError("MOBILE_STUDIO_MCP_TOKEN debe contener al menos 32 caracteres.", "TOKEN_MISSING");
+    }
+    let url: URL;
+    try { url = new URL(this.endpoint); }
+    catch { throw new MobileMcpError("MOBILE_STUDIO_MCP_URL no es una URL válida.", "INVALID_URL"); }
+    if (url.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
+      throw new MobileMcpError("La integración nativa solo permite HTTP en loopback hasta verificar la seguridad de la APK.", "NON_LOCAL_ENDPOINT");
+    }
+    return url;
+  }
+
+  private async rpc<T>(method: string, params?: Record<string, unknown>, notification = false): Promise<T | undefined> {
+    const url = this.endpointUrl();
+    const id = ++this.requestId;
+    const payload = notification
+      ? { jsonrpc: "2.0", method, ...(params ? { params } : {}) }
+      : { jsonrpc: "2.0", id, method, ...(params ? { params } : {}) };
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${this.token}`,
+          accept: "application/json",
+          "content-type": "application/json"
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(this.timeoutMs)
+      });
+    } catch {
+      throw new MobileMcpError("Mobile Studio MCP no responde en la dirección configurada.", "CONNECTION_FAILED", true);
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new MobileMcpError("Mobile Studio rechazó la autenticación. Revisa o renueva el token en la aplicación.", "AUTH_REJECTED");
+    }
+    if (!response.ok) {
+      throw new MobileMcpError(`Mobile Studio respondió HTTP ${response.status}.`, "HTTP_ERROR", response.status >= 500 || response.status === 429);
+    }
+    if (notification || response.status === 202 || response.status === 204) return undefined;
+    const type = response.headers.get("content-type") ?? "";
+    if (!type.includes("application/json")) {
+      throw new MobileMcpError("La respuesta no es JSON; el transporte SSE aún no está habilitado porque el framing de la APK no se ha verificado.", "UNSUPPORTED_RESPONSE");
+    }
+    const body = await response.json() as JsonRpcSuccess<T> | JsonRpcFailure;
+    if ("error" in body) throw new MobileMcpError(body.error.message, `JSONRPC_${body.error.code}`);
+    if (body.id !== id) throw new MobileMcpError("La respuesta JSON-RPC no coincide con la solicitud.", "RESPONSE_ID_MISMATCH");
+    return body.result;
+  }
+
+  async initialize(): Promise<void> {
+    if (this.initialized) return;
+    if (this.initializing) return this.initializing;
+    this.initializing = (async () => {
+      await this.rpc("initialize", {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "studiolink-mobile-adapter", version: "0.1.0" }
+      });
+      await this.rpc("notifications/initialized", undefined, true);
+      this.initialized = true;
+    })();
+    try { await this.initializing; }
+    finally { this.initializing = undefined; }
+  }
+
+  async listTools(): Promise<NativeMcpTool[]> {
+    await this.initialize();
+    const result = await this.rpc<{ tools?: NativeMcpTool[] }>("tools/list");
+    if (!result || !Array.isArray(result.tools)) throw new MobileMcpError("Mobile Studio no devolvió un catálogo MCP válido.", "INVALID_TOOL_CATALOG");
+    return result.tools.filter(tool => !!tool && typeof tool.name === "string" && !!tool.name);
+  }
+
+  async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+    if (!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(name)) throw new MobileMcpError("Nombre de herramienta inválido.", "INVALID_TOOL_NAME");
+    await this.initialize();
+    const tools = await this.listTools();
+    const advertised = tools.find(tool => tool.name === name);
+    if (!advertised) throw new MobileMcpError(`Mobile Studio no anuncia la herramienta ${name}.`, "TOOL_UNSUPPORTED");
+    const result = await this.rpc<{ content?: unknown[]; isError?: boolean; structuredContent?: unknown }>("tools/call", { name, arguments: args });
+    if (result?.isError) throw new MobileMcpError("Mobile Studio informó un error al ejecutar la herramienta.", "TOOL_CALL_FAILED");
+    return result?.structuredContent ?? result?.content ?? result;
+  }
+
+  resetSession(): void { this.initialized = false; this.initializing = undefined; }
+}
