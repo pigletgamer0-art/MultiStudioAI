@@ -123,3 +123,18 @@ This archive-level inspection does not recover the full Kotlin method bodies or 
 ### Architecture decision
 
 Treat the APK's native MCP endpoint as a potentially direct Mobile Studio integration path. Before writing a transport, extract/decompile the `McpServer` and `StudioTools` classes (or obtain their source) and verify the runtime settings and exact wire contract. Do not conflate this native `/mcp` endpoint with the separate ZeroScript plugin bridge. Keep remote/LAN access disabled unless token handling, network binding, and transport security are verified.
+
+
+### Deeper DEX string inspection: native MCP contract clues
+
+A targeted inspection of the APK's DEX string tables provides stronger evidence than the initial archive scan:
+
+- The native server's HTTP path is `/mcp`.
+- It contains JSON-RPC/MCP method strings `initialize`, `tools/list`, and `tools/call`, plus `protocolVersion`.
+- The server contains an authorization check with the error text `missing or wrong bearer token`; the observed header name is `authorization`. The intended client configuration text explicitly instructs using an `Authorization: Bearer <token>` header.
+- The DEX contains `0.0.0.0` and a LAN/Wi-Fi access option. This indicates a network-bind capability exists in the app; it does not prove that the listener is currently bound to that address in the user's running configuration.
+- The app contains an origin-validation failure string (`origin not allowed`) and loopback checks (`isLoopback` / `isLoopbackAddress`). Origin and bind policy must be checked in the actual implementation, not inferred from the UI text.
+- Tool-name strings found in the native server include: `get_tree`, `get_selection`, `get_script`, `get_output`, `get_properties`, `run_luau`, and `set_script`.
+- The native server has a `DEFAULT_PORT` constant and a configurable `wantPort`, but the numeric default could not be reliably recovered from string-table inspection alone.
+
+These are DEX string-table observations, not a complete decompilation. They establish the likely endpoint, authentication scheme, and initial tool names, but not HTTP method details, JSON-RPC envelopes, protocol-version negotiation, response framing, port number, or complete input schemas. Do not store or publish the actual bearer token. Obtain it from the app's own MCP settings at runtime and keep it in a local secret store.
