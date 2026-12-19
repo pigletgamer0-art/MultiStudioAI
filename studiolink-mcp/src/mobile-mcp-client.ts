@@ -74,6 +74,16 @@ export class NativeMobileMcpClient {
       throw new MobileMcpError("Mobile Studio rechazó la autenticación. Revisa o renueva el token en la aplicación.", "AUTH_REJECTED");
     }
     if (!response.ok) {
+      if (response.status === 404 && this.sessionId) {
+        // Streamable HTTP servers use 404 to signal an unknown/expired session.
+        // Clear local negotiation state so the next operation performs initialize again.
+        this.resetSession();
+        throw new MobileMcpError(
+          "La sesión MCP de Mobile Studio expiró o ya no existe. Se restablecerá en el siguiente intento.",
+          "SESSION_EXPIRED",
+          true
+        );
+      }
       throw new MobileMcpError(`Mobile Studio respondió HTTP ${response.status}.`, "HTTP_ERROR", response.status >= 500 || response.status === 429);
     }
     const receivedSessionId = response.headers.get("mcp-session-id");
