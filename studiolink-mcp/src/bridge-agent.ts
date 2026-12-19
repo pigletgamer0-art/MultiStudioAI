@@ -45,7 +45,7 @@ async function audit(event: Record<string, unknown>): Promise<void> {
 // recorded first. Unlike the best-effort outcome log, this preflight is fail-closed.
 async function auditRequired(event: Record<string, unknown>): Promise<void> {
   const record = { timestamp: new Date().toISOString(), ...event };
-  await appendFile(AUDIT_PATH, JSON.stringify(record) + "\\n", { mode: 0o600 });
+  await appendFile(AUDIT_PATH, JSON.stringify(record) + "\n", { mode: 0o600 });
 }
 function rateAllowed(client: string): boolean {
   const now = Date.now();
