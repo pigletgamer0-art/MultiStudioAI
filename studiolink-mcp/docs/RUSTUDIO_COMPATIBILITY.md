@@ -17,7 +17,7 @@ Fuente: https://github.com/rustudio-org/rustudio/blob/main/src/mcp/tools.rs
 | `get_errors` | `read_output` filtrado por `error` | read |
 | `get_screenshot` | `screenshot` (PNG) | read |
 | `create_model` | `create_instance` con clase `Model` | edit |
-| `modify_lighting` | `set_properties` sobre `Lighting` | edit |
+| `modify_lighting` | `set_properties` sobre `game.Lighting` | edit |
 | `create_gui` | `create_instance` | edit |
 
 ## Grupos activos
@@ -51,3 +51,6 @@ Antes de producción, probar con Rustudio abierto:
 ## Lectura paginada del árbol
 
 `get_objects` expone `depth` (1-12), `limit` (1-2000) y `offset` (0 o mayor). StudioLink reenvía estos campos a `get_tree`, que devuelve `next_offset` cuando hay más resultados. El cliente puede repetir la consulta con ese desplazamiento para continuar la lectura sin perder nodos por el límite de página.
+
+
+La ruta de `Lighting` se especifica desde la raíz del DataModel (`game.Lighting`) para evitar depender de la resolución implícita de nombres de servicio.
