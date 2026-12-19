@@ -114,6 +114,33 @@ describe("modify_lighting argument mapping", () => {
 
 
 describe("RustudioAdapter connection recovery", () => {
+  it("shares one in-flight connection across concurrent operations", async () => {
+    let finishConnect!: () => void;
+    const connectGate = new Promise<void>(resolve => { finishConnect = resolve; });
+    const callTool = vi.fn().mockResolvedValue({ content: [{ type: "text", text: "ok" }] });
+    const client = {
+      connect: vi.fn(() => connectGate),
+      close: vi.fn().mockResolvedValue(undefined),
+      callTool
+    } as unknown as Client;
+    const createClient = vi.fn(() => client);
+    const adapter = new RustudioAdapter(createClient);
+
+    const first = adapter.call("get_errors", {});
+    const second = adapter.call("get_errors", {});
+    await Promise.resolve();
+    expect(createClient).toHaveBeenCalledTimes(1);
+    expect(client.connect).toHaveBeenCalledTimes(1);
+
+    finishConnect();
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      [{ type: "text", text: "ok" }],
+      [{ type: "text", text: "ok" }]
+    ]);
+    expect(callTool).toHaveBeenCalledTimes(2);
+    await adapter.close();
+  });
+
   it("discards a failed MCP session and reconnects on the next operation", async () => {
     const firstCall = vi.fn().mockRejectedValueOnce(new Error("transport disconnected"));
     const secondCall = vi.fn().mockResolvedValue({ content: [{ type: "text", text: "recovered" }] });
