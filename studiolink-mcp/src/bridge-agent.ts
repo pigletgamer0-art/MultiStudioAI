@@ -165,6 +165,7 @@ export function createBridgeServer(options: BridgeServerOptions): Server {
       let editor: EditorId | undefined;
       let tool: ToolName | undefined;
       const startedAt = now();
+      let dispatchStarted = false;
       try {
         const parsedBody = await readBody(req);
         if (!isArgumentsObject(parsedBody)) {
@@ -221,7 +222,6 @@ export function createBridgeServer(options: BridgeServerOptions): Server {
         }
 
         if (res.destroyed || res.writableEnded) return;
-        let dispatchStarted = false;
         const data = await dispatchWithRequiredAudit(
           ReadOnlyTools.has(parsedTool),
           () => auditRequired({
@@ -244,7 +244,7 @@ export function createBridgeServer(options: BridgeServerOptions): Server {
         return send(res, 200, { id: requestId, ok: true, data, completedAt: new Date(now()).toISOString() });
       } catch (error) {
         if (operationController.signal.aborted) {
-          await audit({ requestId, editor, tool, outcome: "client-disconnected-before-dispatch", durationMs: now() - startedAt });
+          await audit({ requestId, editor, tool, outcome: dispatchStarted ? "client-disconnected-unknown" : "client-disconnected-before-dispatch", durationMs: now() - startedAt });
           return;
         }
         const message = error instanceof Error ? error.message : "Unknown adapter error";
