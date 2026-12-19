@@ -139,10 +139,18 @@ export function createBridgeServer(options: BridgeServerOptions): Server {
       return send(res, 200, { ok: true, service: "studiolink-bridge", version: "0.1.0" });
     }
     if (req.method === "GET" && url.pathname === "/v1/capabilities") {
-      return send(res, 200, {
-        protocolVersion: "0.1",
-        editors: [await options.rustudio.capabilities(), mobileCapabilities]
-      });
+      try {
+        const rustudioCapabilities = await options.rustudio.capabilities();
+        return send(res, 200, {
+          protocolVersion: "0.1",
+          editors: [rustudioCapabilities, mobileCapabilities]
+        });
+      } catch {
+        return send(res, 502, {
+          code: "EDITOR_UNAVAILABLE",
+          error: "Rustudio capabilities are temporarily unavailable."
+        });
+      }
     }
     if (req.method === "POST" && url.pathname === "/v1/tools/call") {
       if (!isJsonContentType(req.headers["content-type"])) {
