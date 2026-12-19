@@ -48,3 +48,36 @@ Do not guess a `/submit`, `/enqueue`, or other route. Do not send arbitrary test
 4. Test timeout, disconnect, expired token, malformed JSON, oversized response, and duplicate result.
 5. Verify a write operation is rejected unless local approval is granted.
 6. Confirm the adapter reports unsupported operations rather than silently substituting a different behavior.
+
+
+## Revised priority: native MCP endpoint first
+
+The supplied APK contains a separate native MCP server. DEX string-table evidence identifies:
+
+- HTTP path `/mcp`;
+- MCP/JSON-RPC method strings `initialize`, `tools/list`, and `tools/call`;
+- Bearer-token authorization (the server's missing/invalid-token error mentions a bearer token);
+- native tool names `get_tree`, `get_selection`, `get_script`, `get_output`, `get_properties`, `run_luau`, and `set_script`.
+
+Therefore, prioritize a **NativeMobileMcpTransport** over the ZeroScript job-queue transport. It should be an independent adapter that speaks the exact HTTP/MCP contract after method-level verification. Keep ZeroScript as a separate fallback integration path; never merge the two protocols.
+
+### Native MCP transport implementation gates
+
+Before implementation is considered production-ready, recover or verify from the app's method bodies or a controlled test instance:
+
+1. Actual numeric default port and how the app chooses a free/configured port.
+2. HTTP method and content type for `/mcp`.
+3. Exact JSON-RPC request and response envelopes, including `initialize` and initialized notification behavior.
+4. Whether the endpoint uses a session identifier and how it is retained/expired.
+5. Exact tool input schemas and response content formats for all seven observed tools.
+6. Whether LAN mode binds to `0.0.0.0`, its default state, and origin validation rules.
+7. Token generation, rotation, revocation, and storage behavior.
+
+### Initial safe capability mapping
+
+- Read-only candidates: `get_tree`, `get_selection`, `get_script`, `get_output`, `get_properties`.
+- Write-capable operations: `set_script` and `run_luau`; these must remain disabled by default in StudioLink and require explicit local approval.
+- Never expose `run_luau` as unrestricted code execution through an untrusted remote caller.
+- Use `tools/list` at runtime and validate the advertised schemas; the DEX names alone are not sufficient to publish tools as supported.
+
+The APK's native endpoint may allow StudioLink to call Mobile Studio directly. This remains a promising integration path, not yet a verified live connection.
