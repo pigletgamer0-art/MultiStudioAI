@@ -12,6 +12,8 @@ import { EditorIdSchema, ToolNameSchema, ToolSchemas, ReadOnlyTools, type Editor
 
 const HOST = "127.0.0.1";
 const MAX_BODY_BYTES = 256 * 1024;
+const REQUEST_ID_TTL_MS = 10 * 60_000;
+const MAX_TRACKED_REQUEST_IDS = 10_000;
 const mobileCapabilities: EditorCapabilities = {
   editor: "mobile-studio", version: "not-integrated", connected: false, platform: "android", tools: []
 };
@@ -82,6 +84,7 @@ export function createBridgeServer(options: BridgeServerOptions): Server {
   const approve = options.confirmOperation ?? confirmOperation;
   const now = options.now ?? Date.now;
   const requestsByClient = new Map<string, number[]>();
+  const trackedRequestIds = new Map<string, number>();
 
   async function audit(event: Record<string, unknown>): Promise<void> {
     try {
@@ -107,6 +110,17 @@ export function createBridgeServer(options: BridgeServerOptions): Server {
     recent.push(timestamp);
     requestsByClient.set(client, recent);
     return true;
+  }
+
+  function claimRequestId(requestId: string): "claimed" | "duplicate" | "capacity" {
+    const timestamp = now();
+    for (const [id, seenAt] of trackedRequestIds) {
+      if (timestamp - seenAt >= REQUEST_ID_TTL_MS) trackedRequestIds.delete(id);
+    }
+    if (trackedRequestIds.has(requestId)) return "duplicate";
+    if (trackedRequestIds.size >= MAX_TRACKED_REQUEST_IDS) return "capacity";
+    trackedRequestIds.set(requestId, timestamp);
+    return "claimed";
   }
 
   const server = createServer(async (req, res) => {
@@ -157,6 +171,22 @@ export function createBridgeServer(options: BridgeServerOptions): Server {
         }
 
         const validated = ToolSchemas[parsedTool].parse({ ...body.arguments, editor });
+        const requestClaim = claimRequestId(requestId);
+        if (requestClaim === "duplicate") {
+          await audit({ requestId, editor, tool, outcome: "rejected", code: "REQUEST_REPLAY", durationMs: now() - startedAt });
+          return send(res, 409, {
+            id: requestId, ok: false,
+            error: { code: "REQUEST_REPLAY", message: "This request id was already processed recently. Use a new id for a new operation.", retryable: false },
+            completedAt: new Date(now()).toISOString()
+          });
+        }
+        if (requestClaim === "capacity") {
+          return send(res, 503, {
+            id: requestId, ok: false,
+            error: { code: "REQUEST_ID_CAPACITY", message: "The Bridge request replay-protection cache is full; retry after it expires.", retryable: true },
+            completedAt: new Date(now()).toISOString()
+          });
+        }
         if (editor !== "rustudio") {
           await audit({
             requestId, editor, tool, outcome: "rejected", code: "EDITOR_DISCONNECTED",
