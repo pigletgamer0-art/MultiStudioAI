@@ -76,8 +76,13 @@ export class NativeMobileMcpClient {
     let url: URL;
     try { url = new URL(this.endpoint); }
     catch { throw new MobileMcpError("MOBILE_STUDIO_MCP_URL no es una URL válida.", "INVALID_URL"); }
-    if (url.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
-      throw new MobileMcpError("La integración nativa solo permite HTTP en loopback hasta verificar la seguridad de la APK.", "NON_LOCAL_ENDPOINT");
+    if (url.protocol !== "http:" ||
+        !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+        url.pathname !== "/mcp" || url.username || url.password || url.search || url.hash) {
+      throw new MobileMcpError(
+        "La integración nativa solo permite el endpoint HTTP /mcp en loopback, sin credenciales incrustadas ni parámetros adicionales.",
+        "NON_LOCAL_ENDPOINT"
+      );
     }
     return url;
   }
