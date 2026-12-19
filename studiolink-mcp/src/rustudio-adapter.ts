@@ -1,7 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { EditorCapabilities, ToolName } from "./contracts.js";
 
-export type RustudioToolInvoker = (name: string, args: Record<string, unknown>) => Promise<{ isError?: boolean; content: unknown[] }>;
+export type RustudioToolInvoker = (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<{ isError?: boolean; content: unknown[] }>;
 
 export function rustudioToolTimeoutMs(value = process.env.RUSTUDIO_MCP_TOOL_TIMEOUT_MS): number {
   if (value === undefined || value.trim() === "") return 30_000;
@@ -14,23 +14,24 @@ export async function createScriptWithRollback(
   className: unknown,
   source: unknown,
   supportsDelete: boolean,
-  invoke: RustudioToolInvoker
+  invoke: RustudioToolInvoker,
+  signal?: AbortSignal
 ): Promise<unknown[]> {
   const separator = path.lastIndexOf(".");
   const parent = separator < 0 ? "ServerScriptService" : path.slice(0, separator);
   const name = path.slice(separator + 1);
   const resolvedPath = separator < 0 ? `${parent}.${name}` : path;
-  const created = await invoke("create_instance", { parent, class: className, name });
+  const created = await invoke("create_instance", { parent, class: className, name }, signal);
   if (created.isError) throw new Error("Rustudio could not create the script instance.");
 
   let sourceResult: { isError?: boolean; content: unknown[] };
   try {
-    sourceResult = await invoke("set_source", { path: resolvedPath, source });
+    sourceResult = await invoke("set_source", { path: resolvedPath, source }, signal);
     if (sourceResult.isError) throw new Error("Rustudio rejected the script source.");
   } catch (error) {
     const cause = error instanceof Error ? error.message : "unknown source error";
     const timeout = error instanceof Error && /timeout|timed out/i.test(`${error.name} ${error.message}`);
-    if (timeout) {
+    if (signal?.aborted || timeout) {
       throw new Error(`The source assignment for "${resolvedPath}" timed out. Its final editor-side state is unknown; automatic rollback was skipped to avoid racing a request that may still be completing. Inspect the project tree before retrying. Cause: ${cause}`);
     }
     if (!supportsDelete) {
@@ -185,20 +186,21 @@ export class RustudioAdapter {
   private async callMcpTool(
     client: Client,
     name: string,
-    arguments_: Record<string, unknown>
+    arguments_: Record<string, unknown>,
+    signal?: AbortSignal
   ): Promise<Awaited<ReturnType<Client["callTool"]>>> {
     try {
       return await client.callTool(
         { name, arguments: arguments_ },
-        { timeout: rustudioToolTimeoutMs() }
+        { timeout: rustudioToolTimeoutMs(), ...(signal ? { signal } : {}) }
       );
     } catch (error) {
-      await this.discardConnection(client);
+      if (!signal?.aborted) await this.discardConnection(client);
       throw error;
     }
   }
 
-  async call(tool: ToolName, args: Record<string, unknown>): Promise<unknown> {
+  async call(tool: ToolName, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
     if (!this.connected || !this.client) await this.connect();
     if (!this.client) throw new Error("Rustudio MCP connection is not ready.");
     const release = this.beginOperation();
@@ -218,17 +220,18 @@ export class RustudioAdapter {
         args.className,
         args.source,
         available.has("delete_instances"),
-        async (name, arguments_) => {
-          const result = await this.callMcpTool(client, name, arguments_);
+        async (name, arguments_, operationSignal) => {
+          const result = await this.callMcpTool(client, name, arguments_, operationSignal);
           return { ...(result.isError === undefined ? {} : { isError: result.isError }), content: result.content };
-        }
+        },
+        signal
       );
     }
     const mapped = this.mapArguments(tool, args);
     const calls = mapped.calls ?? [{ name: RUSTUDIO_TOOL_MAP[tool][0]!, arguments: mapped.arguments }];
     const results: unknown[] = [];
     for (const call of calls) {
-      const result = await this.callMcpTool(client, call.name, call.arguments);
+      const result = await this.callMcpTool(client, call.name, call.arguments, signal);
       if (result.isError) throw new Error(result.content.map(item => "text" in item ? item.text : "").join("\n") || `Rustudio tool ${call.name} failed`);
       results.push(...result.content);
     }
