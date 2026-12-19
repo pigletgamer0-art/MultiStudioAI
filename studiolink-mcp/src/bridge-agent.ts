@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { isJsonContentType } from "./http-policy.js";
+import { isArgumentsObject, isValidRequestId } from "./request-policy.js";
 import { appendAuditRecord } from "./audit-log.js";
 import { dispatchWithRequiredAudit } from "./write-dispatch.js";
 import { resolve } from "node:path";
@@ -85,13 +86,15 @@ const server = createServer(async (req, res) => {
     let tool: ToolName | undefined;
     const startedAt = Date.now();
     try {
-      const body = await readBody(req) as { id?: unknown; editor?: unknown; tool?: unknown; arguments?: unknown };
-      if (typeof body.id !== "string" || !/^[a-zA-Z0-9-]{8,64}$/.test(body.id)) return send(res, 400, { code: "INVALID_REQUEST_ID", error: "id must be an 8-64 character request identifier." });
+      const parsedBody = await readBody(req);
+      if (!isArgumentsObject(parsedBody)) return send(res, 400, { code: "INVALID_REQUEST", error: "Request body must be a JSON object." });
+      const body = parsedBody as { id?: unknown; editor?: unknown; tool?: unknown; arguments?: unknown };
+      if (!isValidRequestId(body.id)) return send(res, 400, { code: "INVALID_REQUEST_ID", error: "id must be an 8-64 character request identifier." });
       requestId = body.id;
       editor = EditorIdSchema.parse(body.editor);
       const parsedTool = ToolNameSchema.parse(body.tool);
       tool = parsedTool;
-      if (!body.arguments || typeof body.arguments !== "object" || Array.isArray(body.arguments)) return send(res, 400, { code: "INVALID_ARGUMENTS", error: "arguments must be an object." });
+      if (!isArgumentsObject(body.arguments)) return send(res, 400, { code: "INVALID_ARGUMENTS", error: "arguments must be an object." });
       const validated = ToolSchemas[parsedTool].parse({ ...body.arguments, editor });
       if (editor !== "rustudio") {
         await audit({ requestId, editor, tool, outcome: "rejected", code: "EDITOR_DISCONNECTED", durationMs: Date.now() - startedAt });
