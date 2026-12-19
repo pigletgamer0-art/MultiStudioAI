@@ -11,7 +11,7 @@ Base de implementación del servidor MCP para conectar ChatGPT con editores Robl
 - `get_objects` admite paginación (`limit` y `offset`) y reenvía esos parámetros a `get_tree` para evitar lecturas truncadas sin posibilidad de continuar.
 - Detección de grupos MCP activos de Rustudio mediante `session_info` y filtrado de capacidades.
 - Capturas PNG de Rustudio conservadas como bloques de imagen MCP.
-- Mobile Studio se declara desconectado hasta implementar su integración.
+- Cliente nativo MCP de Mobile Studio aislado y experimental: valida URL loopback, token, negociación JSON-RPC y catálogo anunciado; todavía no está conectado al Bridge ni se anuncia como editor disponible.
 - Las operaciones de escritura y playtest quedan bloqueadas por defecto en el servidor MCP.
 - El Bridge valida de nuevo los argumentos, limita la frecuencia y registra metadatos de auditoría sin guardar código fuente ni argumentos completos.
 - Cada operación de escritura/playtest requiere una aprobación individual en la terminal local: se debe escribir exactamente `YES`; si no hay TTY, se deniega.
@@ -84,6 +84,8 @@ Además, el Bridge solicita confirmación local para cada operación de escritur
 - `RUSTUDIO_MCP_URL`: endpoint MCP de Rustudio.
 - `RUSTUDIO_MCP_TOKEN`: token opcional configurado en Rustudio.
 - `RUSTUDIO_MCP_TOOL_TIMEOUT_MS`: límite por llamada de herramienta MCP en milisegundos; acepta 1.000-300.000 y usa 30.000 por defecto. Un timeout se informa como fallo y StudioLink no reintenta automáticamente operaciones de escritura.
+- `MOBILE_STUDIO_MCP_URL`: obligatorio para probar el cliente nativo experimental; debe usar el puerto real mostrado por la APK y terminar en `/mcp`. No se establece un puerto predeterminado porque el número real aún no está verificado.
+- `MOBILE_STUDIO_MCP_TOKEN`: token Bearer independiente de al menos 32 caracteres para el cliente nativo experimental de Mobile Studio.
 - Si la asignación de código de un script agota el tiempo de espera, el resultado en el editor se considera indeterminado: StudioLink no ejecuta rollback automático porque la solicitud original podría seguir completándose. Inspecciona el árbol del proyecto antes de volver a intentarlo.
 - Si el cliente HTTP cancela la solicitud o se desconecta, el Bridge evita iniciar el despacho si la desconexión ocurre mientras se espera la auditoría de aprobación y propaga `AbortSignal` si la llamada MCP ya comenzó. La auditoría distingue `client-disconnected-before-dispatch` de `client-disconnected-unknown`; en este último caso, la cancelación de transporte no demuestra que una escritura iniciada se haya revertido. Comprueba el estado del editor antes de repetirla.
 
@@ -101,7 +103,7 @@ La matriz de mapeo y los límites de compatibilidad están en [docs/RUSTUDIO_COM
 1. Verificar en CI el refactor del servidor HTTP y las nuevas pruebas de integración; no considerar el cambio validado hasta que auditoría, typecheck, build y tests terminen correctamente.
 2. Pruebas end-to-end con Rustudio real y confirmación de esquemas de herramientas en una instancia abierta.
 3. Revisar la experiencia de aprobación local y añadir una interfaz de aprobación gestionada si el host de despliegue no dispone de TTY.
-4. Adaptador Mobile Studio integrado en una base fuente modificable.
+4. Recuperar y verificar el puerto, los esquemas y la negociación del servidor MCP nativo de Mobile Studio; después integrar el cliente experimental en el Bridge y probarlo contra la APK real.
 5. Transporte remoto seguro Streamable HTTP/OAuth, si se necesita acceso cloud.
 6. Pruebas de concurrencia, rotación de logs y manejo de capturas binarias.
 7. Añadir y versionar un `package-lock.json` para instalaciones reproducibles.
