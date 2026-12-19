@@ -85,4 +85,23 @@ describe("Native Mobile Studio MCP client", () => {
     await expect(client.listTools()).rejects.toMatchObject({ code: "INVALID_JSON_RESPONSE" });
   });
 
+  it("does not mark a session initialized when the server negotiates an unsupported protocol", async () => {
+    const methods: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      methods.push(String(body.method));
+      return new Response(JSON.stringify({
+        jsonrpc: "2.0", id: body.id,
+        result: {
+          protocolVersion: "2099-01-01",
+          capabilities: {},
+          serverInfo: { name: "Mobile Studio", version: "test" }
+        }
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }));
+    const client = new NativeMobileMcpClient("http://127.0.0.1:44757/mcp", "s".repeat(40));
+    await expect(client.listTools()).rejects.toMatchObject({ code: "INCOMPATIBLE_PROTOCOL" });
+    expect(methods).toEqual(["initialize"]);
+  });
+
 });
