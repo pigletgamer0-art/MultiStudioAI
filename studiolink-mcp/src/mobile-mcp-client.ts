@@ -187,7 +187,7 @@ export class NativeMobileMcpClient {
     const tools = await this.listTools();
     const advertised = tools.find(tool => tool.name === name);
     if (!advertised) throw new MobileMcpError(`Mobile Studio no anuncia la herramienta ${name}.`, "TOOL_UNSUPPORTED");
-    if (!advertised.inputSchema) throw new MobileMcpError("La herramienta no publica un esquema verificable; se bloqueó la llamada.", "TOOL_SCHEMA_MISSING");
+    if (!advertised.inputSchema || advertised.inputSchema.type !== "object") throw new MobileMcpError("La herramienta no publica un esquema de objeto verificable; se bloqueó la llamada.", "TOOL_SCHEMA_MISSING");
     const schemaIssue = validateJsonSchema(args, advertised.inputSchema);
     if (schemaIssue) throw new MobileMcpError("Argumentos rechazados: " + schemaIssue, "INVALID_TOOL_ARGUMENTS");
     const result = await this.rpc<{ content?: unknown[]; isError?: boolean; structuredContent?: unknown }>("tools/call", { name, arguments: args });
